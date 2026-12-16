@@ -630,6 +630,16 @@ mod binding_tests {
             .unwrap();
         assert!(events.into_iter().any(|event| matches!(event,
             EndpointEvent::ApplicationData(data) if data.as_ref() == payload)));
+        // The peer's close_notify ends the session: the read fails and the
+        // client stops reporting itself connected.
+        peer.close(Instant::now()).unwrap();
+        let close_notify = peer.poll_transmit().unwrap();
+        assert!(
+            client
+                .read(Instant::now(), close_notify.message.to_vec())
+                .is_err()
+        );
+        assert!(!client.connected());
     }
 
     #[test]

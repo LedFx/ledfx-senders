@@ -48,8 +48,16 @@ impl Session {
         // Hue has no receive API: drop established application data after the
         // adapter's bounded drain. Only the authenticated engine event connects.
         for event in events {
-            if matches!(event, EndpointEvent::HandshakeComplete) {
-                self.connected = true;
+            match event {
+                EndpointEvent::HandshakeComplete => self.connected = true,
+                // rtc-dtls 0.21.2 and later report the bridge's close_notify as an
+                // event instead of a read error. Fail the read as before, so the
+                // adapter disposes the session and the caller sees it end.
+                EndpointEvent::PeerClosed => {
+                    self.connected = false;
+                    return Err(HueError::Protocol("DTLS peer closed the session"));
+                }
+                _ => {}
             }
         }
         Ok(())
