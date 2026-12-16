@@ -242,7 +242,12 @@ pub(crate) unsafe fn neon_f64(input: &[f64], output: &mut [f64], order: [usize; 
 
 pub(crate) fn scalar_u8(input: &[u8], output: &mut [u8], order: [usize; 3], white: White) {
     let width = if white == White::None { 3 } else { 4 };
-    for (rgb, out) in input.chunks_exact(3).zip(output.chunks_exact_mut(width)) {
+    for (rgb, out) in input
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .zip(output.chunks_exact_mut(width))
+    {
         let w = rgb[0].min(rgb[1]).min(rgb[2]);
         for j in 0..3 {
             out[j] = if white == White::Accurate {

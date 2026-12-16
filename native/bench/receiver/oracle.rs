@@ -324,8 +324,8 @@ impl Oracle {
                     {
                         return Err(());
                     }
-                    for (i, u) in p[120..].chunks_exact(2).enumerate() {
-                        if u16::from_be_bytes(u.try_into().unwrap()) as usize != start + i + 1 {
+                    for (i, u) in p[120..].as_chunks::<2>().0.iter().enumerate() {
+                        if u16::from_be_bytes(*u) as usize != start + i + 1 {
                             return Err(());
                         }
                     }
@@ -734,7 +734,7 @@ mod tests {
         p[112..114].copy_from_slice(&0x700cu16.to_be_bytes());
         p[114..118].copy_from_slice(&1u32.to_be_bytes());
         for universes in [[0u16, 2], [1, 1], [2, 1], [1, 64000], [1, 3]] {
-            for (slot, value) in p[120..].chunks_exact_mut(2).zip(universes) {
+            for (slot, value) in p[120..].as_chunks_mut::<2>().0.iter_mut().zip(universes) {
                 slot.copy_from_slice(&value.to_be_bytes())
             }
             o.feed(&p, now);

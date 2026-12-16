@@ -39,10 +39,10 @@ mod x86 {
     use std::arch::x86_64::*;
     #[target_feature(enable = "avx")]
     pub(super) unsafe fn avx(input: &[f64], output: &mut [f32]) -> bool {
-        let mut src = input.chunks_exact(4);
-        let mut dst = output.chunks_exact_mut(4);
+        let (src, src_tail) = input.as_chunks::<4>();
+        let (dst, dst_tail) = output.as_chunks_mut::<4>();
         let mut valid = _mm256_castsi256_pd(_mm256_set1_epi64x(-1));
-        for (src, dst) in src.by_ref().zip(dst.by_ref()) {
+        for (src, dst) in src.iter().zip(dst.iter_mut()) {
             // SAFETY: exact vector chunks, unaligned load/store, runtime-gated ISA.
             let v = unsafe { _mm256_loadu_pd(src.as_ptr()) };
             valid = _mm256_and_pd(
@@ -58,14 +58,14 @@ mod x86 {
             unsafe { _mm_storeu_ps(dst.as_mut_ptr(), value) };
         }
         let invalid = _mm256_movemask_pd(valid) != 15;
-        super::scalar(src.remainder(), dst.into_remainder()) | invalid
+        super::scalar(src_tail, dst_tail) | invalid
     }
     #[target_feature(enable = "avx512f,avx512dq,avx512bw,avx512vl")]
     pub(super) unsafe fn avx512(input: &[f64], output: &mut [f32]) -> bool {
-        let mut src = input.chunks_exact(8);
-        let mut dst = output.chunks_exact_mut(8);
+        let (src, src_tail) = input.as_chunks::<8>();
+        let (dst, dst_tail) = output.as_chunks_mut::<8>();
         let mut valid = 255;
-        for (src, dst) in src.by_ref().zip(dst.by_ref()) {
+        for (src, dst) in src.iter().zip(dst.iter_mut()) {
             // SAFETY: exact vector chunks, unaligned load/store, runtime-gated ISA.
             let v = unsafe { _mm512_loadu_pd(src.as_ptr()) };
             valid &= _mm512_cmp_pd_mask::<_CMP_GE_OQ>(v, _mm512_set1_pd(-9223372036854775808.0))
@@ -76,7 +76,7 @@ mod x86 {
             let value = _mm512_cvtpd_ps(_mm512_div_pd(n, _mm512_set1_pd(255.0)));
             unsafe { _mm256_storeu_ps(dst.as_mut_ptr(), value) };
         }
-        super::scalar(src.remainder(), dst.into_remainder()) | (valid != 255)
+        super::scalar(src_tail, dst_tail) | (valid != 255)
     }
 }
 #[cfg(all(target_arch = "aarch64", any(test, target_os = "linux")))]
@@ -84,10 +84,10 @@ mod arm {
     use std::arch::aarch64::*;
     #[target_feature(enable = "neon")]
     pub(super) unsafe fn neon(input: &[f64], output: &mut [f32]) -> bool {
-        let mut src = input.chunks_exact(2);
-        let mut dst = output.chunks_exact_mut(2);
+        let (src, src_tail) = input.as_chunks::<2>();
+        let (dst, dst_tail) = output.as_chunks_mut::<2>();
         let mut valid = vdupq_n_u64(u64::MAX);
-        for (src, dst) in src.by_ref().zip(dst.by_ref()) {
+        for (src, dst) in src.iter().zip(dst.iter_mut()) {
             // SAFETY: full two-value slices and runtime checked NEON support.
             let v = unsafe { vld1q_f64(src.as_ptr()) };
             valid = vandq_u64(
@@ -105,7 +105,7 @@ mod arm {
             let value = vcvt_f32_f64(vdivq_f64(n, vdupq_n_f64(255.0)));
             unsafe { vst1_f32(dst.as_mut_ptr(), value) };
         }
-        super::scalar(src.remainder(), dst.into_remainder())
+        super::scalar(src_tail, dst_tail)
             | (vgetq_lane_u64::<0>(valid) != u64::MAX || vgetq_lane_u64::<1>(valid) != u64::MAX)
     }
 }

@@ -36,6 +36,19 @@ fn error(error: HueError) -> PyErr {
     }
 }
 
+/// Moves `state` to FAILED unless it is already CLOSED. A compare-exchange
+/// loop, as `fetch_update` was: that method is deprecated from Rust 1.100 and
+/// its replacement, `try_update`, is not stable at the crate's 1.94 MSRV.
+fn mark_failed(state: &AtomicU8) {
+    let mut current = state.load(Ordering::Acquire);
+    while current != CLOSED {
+        match state.compare_exchange_weak(current, FAILED, Ordering::AcqRel, Ordering::Acquire) {
+            Ok(_) => break,
+            Err(actual) => current = actual,
+        }
+    }
+}
+
 fn duration(seconds: f64) -> Result<Duration, HueError> {
     let value = Duration::try_from_secs_f64(seconds)
         .map_err(|_| HueError::Configuration("invalid Hue timeout"))?;
@@ -100,12 +113,7 @@ struct CleanupOnExit<'a>(&'a HueEngine);
 impl Drop for CleanupOnExit<'_> {
     fn drop(&mut self) {
         if std::thread::panicking() {
-            let _ = self
-                .0
-                .state
-                .fetch_update(Ordering::AcqRel, Ordering::Acquire, |state| {
-                    if state == CLOSED { None } else { Some(FAILED) }
-                });
+            mark_failed(&self.0.state);
             self.0.cancel.cancel();
         }
         self.0.dispose_if_cancelled();
@@ -230,11 +238,7 @@ impl HueEngine {
     fn session_lock(&self, deadline: Instant) -> Result<MutexGuard<'_, Option<Client>>, HueError> {
         self.lock(deadline, false).inspect_err(|error| {
             if matches!(error, HueError::Timeout) {
-                let _ = self
-                    .state
-                    .fetch_update(Ordering::AcqRel, Ordering::Acquire, |state| {
-                        if state == CLOSED { None } else { Some(FAILED) }
-                    });
+                mark_failed(&self.state);
                 self.cancel.cancel();
                 self.dispose_if_cancelled();
             }
@@ -260,11 +264,7 @@ impl HueEngine {
         if self.cancel.cancelled() || result.is_err() {
             client.take();
             self.config.lock().unwrap_or_else(|e| e.into_inner()).take();
-            let _ = self
-                .state
-                .fetch_update(Ordering::AcqRel, Ordering::Acquire, |state| {
-                    if state == CLOSED { None } else { Some(FAILED) }
-                });
+            mark_failed(&self.state);
             self.cancel.cancel();
             return result.and(Err(HueError::Closed));
         }
