@@ -18,7 +18,9 @@ fn unhex(input: &str) -> Result<Vec<u8>, HueError> {
     }
     input
         .as_bytes()
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| {
             let high = (pair[0] as char)
                 .to_digit(16)

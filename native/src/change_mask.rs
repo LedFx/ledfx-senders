@@ -1,7 +1,13 @@
 //! Original f64 pixel deltas: SIMD never compares quantized channel bytes.
 pub fn scalar(a: &[f64], b: &[f64], mask: &mut [bool]) -> usize {
     let mut count = 0;
-    for ((a, b), changed) in a.chunks_exact(3).zip(b.chunks_exact(3)).zip(mask) {
+    for ((a, b), changed) in a
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .zip(b.as_chunks::<3>().0)
+        .zip(mask)
+    {
         *changed = a != b;
         count += usize::from(*changed)
     }
@@ -22,10 +28,10 @@ pub fn compare(a: &[f64], b: &[f64], mask: &mut [bool]) -> usize {
 unsafe fn avx2(a: &[f64], b: &[f64], mask: &mut [bool]) -> usize {
     use std::arch::x86_64::*;
     let mut count = 0;
-    let mut left = a.chunks_exact(12);
-    let mut right = b.chunks_exact(12);
-    let mut masks = mask.chunks_exact_mut(4);
-    for ((a, b), mask) in left.by_ref().zip(right.by_ref()).zip(masks.by_ref()) {
+    let (left, left_tail) = a.as_chunks::<12>();
+    let (right, right_tail) = b.as_chunks::<12>();
+    let (masks, masks_tail) = mask.as_chunks_mut::<4>();
+    for ((a, b), mask) in left.iter().zip(right.iter()).zip(masks.iter_mut()) {
         let mut bits = 0;
         for offset in [0, 4, 8] {
             // SAFETY: twelve-channel chunk contains all four-lane unaligned reads.
@@ -42,17 +48,17 @@ unsafe fn avx2(a: &[f64], b: &[f64], mask: &mut [bool]) -> usize {
             count += usize::from(*changed)
         }
     }
-    count + scalar(left.remainder(), right.remainder(), masks.into_remainder())
+    count + scalar(left_tail, right_tail, masks_tail)
 }
 #[cfg(all(test, target_arch = "aarch64"))]
 #[target_feature(enable = "neon")]
 unsafe fn neon(a: &[f64], b: &[f64], mask: &mut [bool]) -> usize {
     use std::arch::aarch64::*;
     let mut count = 0;
-    let mut left = a.chunks_exact(6);
-    let mut right = b.chunks_exact(6);
-    let mut masks = mask.chunks_exact_mut(2);
-    for ((a, b), mask) in left.by_ref().zip(right.by_ref()).zip(masks.by_ref()) {
+    let (left, left_tail) = a.as_chunks::<6>();
+    let (right, right_tail) = b.as_chunks::<6>();
+    let (masks, masks_tail) = mask.as_chunks_mut::<2>();
+    for ((a, b), mask) in left.iter().zip(right.iter()).zip(masks.iter_mut()) {
         // SAFETY: each six-channel chunk contains two complete RGB pixels.
         // vld3q deinterleaves the RGB triples into two-lane R/G/B vectors.
         let (a, b) = unsafe { (vld3q_f64(a.as_ptr()), vld3q_f64(b.as_ptr())) };
@@ -64,7 +70,7 @@ unsafe fn neon(a: &[f64], b: &[f64], mask: &mut [bool]) -> usize {
         mask[1] = vgetq_lane_u64::<1>(equal) != u64::MAX;
         count += usize::from(mask[0]) + usize::from(mask[1]);
     }
-    count + scalar(left.remainder(), right.remainder(), masks.into_remainder())
+    count + scalar(left_tail, right_tail, masks_tail)
 }
 #[cfg(test)]
 mod tests {

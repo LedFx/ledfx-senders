@@ -138,12 +138,12 @@ mod x86 {
     }
     #[target_feature(enable = "avx512f,avx512dq,avx512bw,avx512vl")]
     pub(super) unsafe fn f64_avx512<const POLICY: u8>(input: &[f64], output: &mut [u8]) -> bool {
-        let mut inputs = input.chunks_exact(8);
-        let mut outputs = output.chunks_exact_mut(8);
+        let (inputs, inputs_tail) = input.as_chunks::<8>();
+        let (outputs, outputs_tail) = output.as_chunks_mut::<8>();
         let abs = _mm512_set1_pd(f64::from_bits(0x7fff_ffff_ffff_ffff));
         let inf = _mm512_set1_pd(f64::INFINITY);
         let mut finite = u8::MAX;
-        for (input, output) in inputs.by_ref().zip(outputs.by_ref()) {
+        for (input, output) in inputs.iter().zip(outputs.iter_mut()) {
             // SAFETY: exact eight-value chunk; loadu permits unaligned reads.
             let v = unsafe { _mm512_loadu_pd(input.as_ptr()) };
             finite &= if POLICY == 1 {
@@ -161,17 +161,16 @@ mod x86 {
             let bytes = _mm256_cvtepi32_epi8(_mm512_cvttpd_epi32(v));
             output.copy_from_slice(&_mm_cvtsi128_si64(bytes).to_ne_bytes());
         }
-        super::scalar_f64::<POLICY>(inputs.remainder(), outputs.into_remainder())
-            | (finite != u8::MAX)
+        super::scalar_f64::<POLICY>(inputs_tail, outputs_tail) | (finite != u8::MAX)
     }
     #[target_feature(enable = "avx512f,avx512dq,avx512bw,avx512vl")]
     pub(super) unsafe fn f32_avx512<const POLICY: u8>(input: &[f32], output: &mut [u8]) -> bool {
-        let mut inputs = input.chunks_exact(16);
-        let mut outputs = output.chunks_exact_mut(16);
+        let (inputs, inputs_tail) = input.as_chunks::<16>();
+        let (outputs, outputs_tail) = output.as_chunks_mut::<16>();
         let abs = _mm512_set1_ps(f32::from_bits(0x7fff_ffff));
         let inf = _mm512_set1_ps(f32::INFINITY);
         let mut finite = u16::MAX;
-        for (input, output) in inputs.by_ref().zip(outputs.by_ref()) {
+        for (input, output) in inputs.iter().zip(outputs.iter_mut()) {
             // SAFETY: exact sixteen-value chunk; unaligned reads supported.
             let v = unsafe { _mm512_loadu_ps(input.as_ptr()) };
             finite &= if POLICY == 1 {
@@ -190,18 +189,17 @@ mod x86 {
             // requires no alignment and retains no pointer beyond this call.
             unsafe { _mm_storeu_si128(output.as_mut_ptr().cast(), bytes) };
         }
-        super::scalar_f32::<POLICY>(inputs.remainder(), outputs.into_remainder())
-            | (finite != u16::MAX)
+        super::scalar_f32::<POLICY>(inputs_tail, outputs_tail) | (finite != u16::MAX)
     }
 
     #[target_feature(enable = "sse2")]
     pub(super) unsafe fn f64_sse2<const POLICY: u8>(input: &[f64], output: &mut [u8]) -> bool {
-        let mut inputs = input.chunks_exact(2);
-        let mut outputs = output.chunks_exact_mut(2);
+        let (inputs, inputs_tail) = input.as_chunks::<2>();
+        let (outputs, outputs_tail) = output.as_chunks_mut::<2>();
         let abs = _mm_set1_pd(f64::from_bits(0x7fff_ffff_ffff_ffff));
         let inf = _mm_set1_pd(f64::INFINITY);
         let mut finite = 3;
-        for (input, output) in inputs.by_ref().zip(outputs.by_ref()) {
+        for (input, output) in inputs.iter().zip(outputs.iter_mut()) {
             // SAFETY: exact two-value chunk; loadu accepts unaligned addresses.
             let v = unsafe { _mm_loadu_pd(input.as_ptr()) };
             let valid = if POLICY == 1 {
@@ -222,17 +220,17 @@ mod x86 {
             output[0] = _mm_cvtsi128_si32(integers) as u8;
             output[1] = _mm_cvtsi128_si32(_mm_srli_si128::<4>(integers)) as u8;
         }
-        super::scalar_f64::<POLICY>(inputs.remainder(), outputs.into_remainder()) | (finite != 3)
+        super::scalar_f64::<POLICY>(inputs_tail, outputs_tail) | (finite != 3)
     }
     #[target_feature(enable = "sse2")]
     pub(super) unsafe fn f32_sse2<const POLICY: u8>(input: &[f32], output: &mut [u8]) -> bool {
-        let mut inputs = input.chunks_exact(4);
-        let mut outputs = output.chunks_exact_mut(4);
+        let (inputs, inputs_tail) = input.as_chunks::<4>();
+        let (outputs, outputs_tail) = output.as_chunks_mut::<4>();
         let abs = _mm_set1_ps(f32::from_bits(0x7fff_ffff));
         let inf = _mm_set1_ps(f32::INFINITY);
         let low_byte = _mm_set1_epi32(255);
         let mut finite = 15;
-        for (input, output) in inputs.by_ref().zip(outputs.by_ref()) {
+        for (input, output) in inputs.iter().zip(outputs.iter_mut()) {
             // SAFETY: exact four-value chunk; unaligned reads are supported.
             let v = unsafe { _mm_loadu_ps(input.as_ptr()) };
             let valid = if POLICY == 1 {
@@ -255,21 +253,21 @@ mod x86 {
             let bytes = _mm_packus_epi16(words, words);
             output.copy_from_slice(&_mm_cvtsi128_si32(bytes).to_ne_bytes());
         }
-        super::scalar_f32::<POLICY>(inputs.remainder(), outputs.into_remainder()) | (finite != 15)
+        super::scalar_f32::<POLICY>(inputs_tail, outputs_tail) | (finite != 15)
     }
 
     #[target_feature(enable = "avx2")]
     pub(super) unsafe fn f64_avx2<const POLICY: u8>(input: &[f64], output: &mut [u8]) -> bool {
-        let mut input_chunks = input.chunks_exact(4);
-        let mut output_chunks = output.chunks_exact_mut(4);
+        let (input_chunks, input_chunks_tail) = input.as_chunks::<4>();
+        let (output_chunks, output_chunks_tail) = output.as_chunks_mut::<4>();
         let abs_mask = _mm256_set1_pd(f64::from_bits(0x7fff_ffff_ffff_ffff));
         let infinity = _mm256_set1_pd(f64::INFINITY);
         let shuffle = _mm_setr_epi8(
             0, 4, 8, 12, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128,
         );
         let mut finite = 15;
-        for (input, output) in input_chunks.by_ref().zip(output_chunks.by_ref()) {
-            // SAFETY: chunks_exact yields four readable f64 values; loadu
+        for (input, output) in input_chunks.iter().zip(output_chunks.iter_mut()) {
+            // SAFETY: each exact chunk holds four readable f64 values; loadu
             // requires no alignment. No pointer is retained or written through.
             let values = unsafe { _mm256_loadu_pd(input.as_ptr()) };
             let mask = if POLICY == 1 {
@@ -295,14 +293,13 @@ mod x86 {
             let bytes = _mm_shuffle_epi8(integers, shuffle);
             output.copy_from_slice(&_mm_cvtsi128_si32(bytes).to_ne_bytes());
         }
-        super::scalar_f64::<POLICY>(input_chunks.remainder(), output_chunks.into_remainder())
-            | (finite != 15)
+        super::scalar_f64::<POLICY>(input_chunks_tail, output_chunks_tail) | (finite != 15)
     }
 
     #[target_feature(enable = "avx2")]
     pub(super) unsafe fn f32_avx2<const POLICY: u8>(input: &[f32], output: &mut [u8]) -> bool {
-        let mut input_chunks = input.chunks_exact(8);
-        let mut output_chunks = output.chunks_exact_mut(8);
+        let (input_chunks, input_chunks_tail) = input.as_chunks::<8>();
+        let (output_chunks, output_chunks_tail) = output.as_chunks_mut::<8>();
         let abs_mask = _mm256_set1_ps(f32::from_bits(0x7fff_ffff));
         let infinity = _mm256_set1_ps(f32::INFINITY);
         let shuffle = _mm256_setr_epi8(
@@ -310,7 +307,7 @@ mod x86 {
             4, 8, 12, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128, -128,
         );
         let mut finite = 255;
-        for (input, output) in input_chunks.by_ref().zip(output_chunks.by_ref()) {
+        for (input, output) in input_chunks.iter().zip(output_chunks.iter_mut()) {
             // SAFETY: eight readable f32 values, with unaligned loads allowed.
             let values = unsafe { _mm256_loadu_ps(input.as_ptr()) };
             let mask = if POLICY == 1 {
@@ -338,8 +335,7 @@ mod x86 {
             );
             output.copy_from_slice(&_mm_cvtsi128_si64(packed).to_ne_bytes());
         }
-        super::scalar_f32::<POLICY>(input_chunks.remainder(), output_chunks.into_remainder())
-            | (finite != 255)
+        super::scalar_f32::<POLICY>(input_chunks_tail, output_chunks_tail) | (finite != 255)
     }
 }
 
@@ -352,10 +348,10 @@ mod arm {
     // this measured specialization, not a duplicate full policy implementation.
     #[target_feature(enable = "neon")]
     unsafe fn strict_f64_neon(input: &[f64], output: &mut [u8]) -> bool {
-        let mut inputs = input.chunks_exact(2);
-        let mut outputs = output.chunks_exact_mut(2);
+        let (inputs, inputs_tail) = input.as_chunks::<2>();
+        let (outputs, outputs_tail) = output.as_chunks_mut::<2>();
         let mut finite = u64::MAX;
-        for (input, output) in inputs.by_ref().zip(outputs.by_ref()) {
+        for (input, output) in inputs.iter().zip(outputs.iter_mut()) {
             // SAFETY: exact two-value chunk and unaligned loads permitted.
             let v = unsafe { vld1q_f64(input.as_ptr()) };
             let valid = vandq_u64(
@@ -367,7 +363,7 @@ mod arm {
             output[0] = vgetq_lane_u64::<0>(integers) as u8;
             output[1] = vgetq_lane_u64::<1>(integers) as u8;
         }
-        super::scalar_f64::<1>(inputs.remainder(), outputs.into_remainder()) | (finite != u64::MAX)
+        super::scalar_f64::<1>(inputs_tail, outputs_tail) | (finite != u64::MAX)
     }
 
     #[target_feature(enable = "neon")]
@@ -376,13 +372,13 @@ mod arm {
             // SAFETY: same NEON feature and slice-length contract as this kernel.
             return unsafe { strict_f64_neon(input, output) };
         }
-        let mut inputs = input.chunks_exact(2);
-        let mut outputs = output.chunks_exact_mut(2);
+        let (inputs, inputs_tail) = input.as_chunks::<2>();
+        let (outputs, outputs_tail) = output.as_chunks_mut::<2>();
         let lower = vdupq_n_f64(-2147483648.0);
         let upper = vdupq_n_f64(2147483648.0);
         let inf = vdupq_n_f64(f64::INFINITY);
         let mut finite = vdupq_n_u64(u64::MAX);
-        for (input, output) in inputs.by_ref().zip(outputs.by_ref()) {
+        for (input, output) in inputs.iter().zip(outputs.iter_mut()) {
             // SAFETY: exact two-value chunk; AArch64 loads permit unaligned data.
             let v = unsafe { vld1q_f64(input.as_ptr()) };
             let valid = if POLICY == 1 {
@@ -412,18 +408,18 @@ mod arm {
             let bytes = vmovn_u16(vcombine_u16(words16, words16));
             output.copy_from_slice(&vget_lane_u16::<0>(vreinterpret_u16_u8(bytes)).to_ne_bytes());
         }
-        super::scalar_f64::<POLICY>(inputs.remainder(), outputs.into_remainder())
+        super::scalar_f64::<POLICY>(inputs_tail, outputs_tail)
             | ((vgetq_lane_u64::<0>(finite) & vgetq_lane_u64::<1>(finite)) != u64::MAX)
     }
     #[target_feature(enable = "neon")]
     pub(super) unsafe fn f32_neon<const POLICY: u8>(input: &[f32], output: &mut [u8]) -> bool {
-        let mut inputs = input.chunks_exact(4);
-        let mut outputs = output.chunks_exact_mut(4);
+        let (inputs, inputs_tail) = input.as_chunks::<4>();
+        let (outputs, outputs_tail) = output.as_chunks_mut::<4>();
         let lower = vdupq_n_f32(-2147483648.0);
         let upper = vdupq_n_f32(2147483648.0);
         let inf = vdupq_n_f32(f32::INFINITY);
         let mut finite = vdupq_n_u32(u32::MAX);
-        for (input, output) in inputs.by_ref().zip(outputs.by_ref()) {
+        for (input, output) in inputs.iter().zip(outputs.iter_mut()) {
             // SAFETY: exact four-value chunk, with unaligned reads permitted.
             let v = unsafe { vld1q_f32(input.as_ptr()) };
             let valid = if POLICY == 1 {
@@ -450,13 +446,15 @@ mod arm {
             let bytes = vmovn_u16(vcombine_u16(words, words));
             output.copy_from_slice(&vget_lane_u32::<0>(vreinterpret_u32_u8(bytes)).to_ne_bytes());
         }
-        super::scalar_f32::<POLICY>(inputs.remainder(), outputs.into_remainder())
-            | (vminvq_u32(finite) != u32::MAX)
+        super::scalar_f32::<POLICY>(inputs_tail, outputs_tail) | (vminvq_u32(finite) != u32::MAX)
     }
 }
 
 #[cfg(all(test, target_arch = "aarch64"))]
 #[path = "../tests/neon_before.rs"]
+// The frozen control keeps its original chunks_exact iteration; the lint is
+// unknown to clippy before Rust 1.100.
+#[allow(unknown_lints, clippy::chunks_exact_to_as_chunks)]
 mod neon_before;
 
 #[cfg(test)]

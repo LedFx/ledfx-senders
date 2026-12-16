@@ -280,7 +280,7 @@ fn pack_adalight_reference(rgb: &[u8], count: usize, indices: [usize; 3]) -> Vec
     let [hi, lo] = n.to_be_bytes();
     let mut out = Vec::with_capacity(6 + rgb.len());
     out.extend_from_slice(&[b'A', b'd', b'a', hi, lo, hi ^ lo ^ 0x55]);
-    for pixel in rgb.chunks_exact(3) {
+    for pixel in rgb.as_chunks::<3>().0 {
         out.extend_from_slice(&[pixel[indices[0]], pixel[indices[1]], pixel[indices[2]]]);
     }
     out
@@ -295,7 +295,7 @@ fn pack_openrgb_reference(rgb: &[u8], count: usize, device_id: u32) -> Vec<u8> {
     out.extend_from_slice(&size.to_le_bytes());
     out.extend_from_slice(&size.to_le_bytes());
     out.extend_from_slice(&(count as u16).to_le_bytes());
-    for pixel in rgb.chunks_exact(3) {
+    for pixel in rgb.as_chunks::<3>().0 {
         out.extend_from_slice(&[pixel[0], pixel[1], pixel[2], 0]);
     }
     out
@@ -315,7 +315,12 @@ fn pack_hue(rgb: &[u8], count: usize, identifier: &[u8], ids: &[u8], sequence: u
 
 /// Fill only RGB slots in an already validated HueStream template.
 pub(crate) fn fill_hue_rgb(out: &mut [u8], rgb: &[u8]) {
-    for (channel, pixel) in out[52..].chunks_exact_mut(7).zip(rgb.chunks_exact(3)) {
+    for (channel, pixel) in out[52..]
+        .as_chunks_mut::<7>()
+        .0
+        .iter_mut()
+        .zip(rgb.as_chunks::<3>().0)
+    {
         channel[1..].copy_from_slice(&[pixel[0], pixel[0], pixel[1], pixel[1], pixel[2], pixel[2]]);
     }
 }
@@ -355,7 +360,12 @@ fn pack_adalight_bulk(rgb: &[u8], count: usize, indices: [usize; 3]) -> Vec<u8> 
     let mut output = vec![0; 6 + rgb.len()];
     let [high, low] = ((count - 1) as u16).to_be_bytes();
     output[..6].copy_from_slice(&[b'A', b'd', b'a', high, low, high ^ low ^ 0x55]);
-    for (out, pixel) in output[6..].chunks_exact_mut(3).zip(rgb.chunks_exact(3)) {
+    for (out, pixel) in output[6..]
+        .as_chunks_mut::<3>()
+        .0
+        .iter_mut()
+        .zip(rgb.as_chunks::<3>().0)
+    {
         out[0] = pixel[indices[0]];
         out[1] = pixel[indices[1]];
         out[2] = pixel[indices[2]];
@@ -370,7 +380,12 @@ fn pack_openrgb_bulk(rgb: &[u8], count: usize, device_id: u32) -> Vec<u8> {
     output[12..16].copy_from_slice(&((count * 4 + 6) as u32).to_le_bytes());
     output[16..20].copy_from_slice(&((count * 4 + 6) as u32).to_le_bytes());
     output[20..22].copy_from_slice(&(count as u16).to_le_bytes());
-    for (out, pixel) in output[22..].chunks_exact_mut(4).zip(rgb.chunks_exact(3)) {
+    for (out, pixel) in output[22..]
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(rgb.as_chunks::<3>().0)
+    {
         out[0] = pixel[0];
         out[1] = pixel[1];
         out[2] = pixel[2];

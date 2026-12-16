@@ -100,7 +100,8 @@ impl Layout {
                     match kind {
                         0 | 2 => packet.extend_from_slice(bytes),
                         1 => {
-                            for (i, (rgb, &changed)) in bytes.chunks_exact(3).zip(mask).enumerate()
+                            for (i, (rgb, &changed)) in
+                                bytes.as_chunks::<3>().0.iter().zip(mask).enumerate()
                             {
                                 if changed {
                                     packet.push(i as u8);
@@ -109,7 +110,7 @@ impl Layout {
                             }
                         }
                         3 => {
-                            for rgb in bytes.chunks_exact(3) {
+                            for rgb in bytes.as_chunks::<3>().0 {
                                 packet.extend_from_slice(rgb);
                                 packet.push(0)
                             }

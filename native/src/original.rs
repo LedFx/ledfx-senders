@@ -194,7 +194,7 @@ impl Original {
         }
 
         if self.kind == 5
-            && self.rare.chunks_exact(3).any(|token| {
+            && self.rare.as_chunks::<3>().0.iter().any(|token| {
                 token[2] & 0x7fffffff00000000 != 0
                     || !(-32768..=32768).contains(&(token[2] as u32 as i32))
             })

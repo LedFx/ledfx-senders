@@ -86,7 +86,7 @@ pub(super) fn realtime<'a>(
             }
             let mut values = expected.to_vec();
             let mut last = None;
-            for pixel in p[2..].chunks_exact(4) {
+            for pixel in p[2..].as_chunks::<4>().0 {
                 let index = pixel[0] as usize;
                 if index >= count / 3 || last.is_some_and(|i| index <= i) {
                     return Err(());
@@ -110,7 +110,7 @@ pub(super) fn realtime<'a>(
                 return Err(());
             }
             let mut values = Vec::with_capacity(count);
-            for pixel in p[2..].chunks_exact(4) {
+            for pixel in p[2..].as_chunks::<4>().0 {
                 if pixel[3] != 0 {
                     return Err(());
                 }

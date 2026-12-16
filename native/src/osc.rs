@@ -49,7 +49,12 @@ impl Layout {
             .zip(&self.offsets)
             .zip(values.chunks_exact(self.width))
         {
-            for (slot, value) in packet[offset..].chunks_exact_mut(4).zip(values) {
+            for (slot, value) in packet[offset..]
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(values)
+            {
                 slot.copy_from_slice(&value.to_be_bytes());
             }
         }
