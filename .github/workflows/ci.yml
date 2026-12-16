@@ -130,6 +130,8 @@ jobs:
           enable-cache: false
       - name: Supply independent test toolchain
         run: |
+          # packages.microsoft.com answers 403 at times, failing apt-get update; nothing here installs from it.
+          sudo find /etc/apt/sources.list.d -type f -exec grep -q packages.microsoft.com {} \; -print -delete
           sudo apt-get update
           sudo apt-get install -y libssl-dev openssl
           CHANNEL="$(sed -n 's/^channel *= *\"\([^\"]*\)\".*/\1/p' rust-toolchain.toml)"
@@ -264,6 +266,8 @@ jobs:
       - name: Supply Linux independent OpenSSL test headers
         if: runner.os == 'Linux'
         run: |
+          # packages.microsoft.com answers 403 at times, failing apt-get update; nothing here installs from it.
+          sudo find /etc/apt/sources.list.d -type f -exec grep -q packages.microsoft.com {} \; -print -delete
           sudo apt-get update
           sudo apt-get install -y libssl-dev openssl
       - name: Supply macOS OpenSSL 3 test tooling
@@ -422,6 +426,8 @@ jobs:
           enable-cache: false
       - name: Build and test outside any source checkout
         run: |
+          # packages.microsoft.com answers 403 at times, failing apt-get update; nothing here installs from it.
+          sudo find /etc/apt/sources.list.d -type f -exec grep -q packages.microsoft.com {} \; -print -delete
           sudo apt-get update
           sudo apt-get install -y libssl-dev openssl
           CHANNEL="$(sed -n 's/^channel *= *\"\([^\"]*\)\".*/\1/p' rust-toolchain.toml)"
