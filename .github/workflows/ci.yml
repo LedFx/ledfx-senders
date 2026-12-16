@@ -42,11 +42,11 @@ jobs:
       - id: plan
         run: uv run --no-project --python 3.12 python ci/release_guard.py
       - id: wheels
-        uses: LedFx/release-ci/actions/plan@12ea4ced7288cb6b0f3a8aafbac3e825969c17ca # v0.4.2
+        uses: LedFx/release-ci/actions/plan@f95668c5d2394bf64c8084575a1596527c96ac23 # v0.4.4
         with:
           source-sha: ${{ github.event.pull_request.head.sha || github.sha }}
       - id: version_scope
-        uses: LedFx/release-ci/actions/version-scope@12ea4ced7288cb6b0f3a8aafbac3e825969c17ca # v0.4.2
+        uses: LedFx/release-ci/actions/version-scope@f95668c5d2394bf64c8084575a1596527c96ac23 # v0.4.4
         with:
           package-name: ledfx-senders
           versioned-manifests: |
@@ -495,7 +495,7 @@ jobs:
         id: prepare
         env:
           GH_TOKEN: ${{ steps.release-token.outputs.token }}
-        uses: LedFx/release-ci/actions/release@12ea4ced7288cb6b0f3a8aafbac3e825969c17ca # v0.4.2
+        uses: LedFx/release-ci/actions/release@f95668c5d2394bf64c8084575a1596527c96ac23 # v0.4.4
         with:
           phase: prepare
           project: release-tools
@@ -514,7 +514,7 @@ jobs:
         id: upload
         env:
           GH_TOKEN: ${{ steps.release-token.outputs.token }}
-        uses: LedFx/release-ci/actions/release@12ea4ced7288cb6b0f3a8aafbac3e825969c17ca # v0.4.2
+        uses: LedFx/release-ci/actions/release@f95668c5d2394bf64c8084575a1596527c96ac23 # v0.4.4
         with:
           phase: check-upload
           project: release-tools
@@ -536,7 +536,7 @@ jobs:
       - name: Verify provenance and finalize existing GitHub draft
         env:
           GH_TOKEN: ${{ steps.release-token.outputs.token }}
-        uses: LedFx/release-ci/actions/release@12ea4ced7288cb6b0f3a8aafbac3e825969c17ca # v0.4.2
+        uses: LedFx/release-ci/actions/release@f95668c5d2394bf64c8084575a1596527c96ac23 # v0.4.4
         with:
           phase: finalize
           project: release-tools
