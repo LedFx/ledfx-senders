@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.1](https://github.com/LedFx/ledfx-senders/compare/v0.5.0...v0.5.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **deps:** update rtc crates to 0.21.4 and handle PeerClosed ([#45](https://github.com/LedFx/ledfx-senders/issues/45)) ([e91b01e](https://github.com/LedFx/ledfx-senders/commit/e91b01e6cbd2c188fdc33397636bc003ba7271cc))
+* **deps:** update rust crate bytes to v1.12.2 ([#36](https://github.com/LedFx/ledfx-senders/issues/36)) ([5b4549b](https://github.com/LedFx/ledfx-senders/commit/5b4549bbfb8b4d49f914cb5687636c4cd7782552))
+
 ## [0.5.0](https://github.com/LedFx/ledfx-senders/compare/v0.4.0...v0.5.0) (2026-12-16)
 
 
