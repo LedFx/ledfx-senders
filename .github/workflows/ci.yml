@@ -268,7 +268,10 @@ jobs:
           sudo apt-get install -y libssl-dev openssl
       - name: Supply macOS OpenSSL 3 test tooling
         if: runner.os == 'macOS'
-        run: HOMEBREW_NO_AUTO_UPDATE=1 brew install openssl@3
+        # The images already ship openssl@3. Homebrew has no Intel bottles since
+        # September 2026, so letting it upgrade one compiles OpenSSL from source
+        # and runs past the job's timeout on macos-x86_64.
+        run: HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 brew install openssl@3
       - name: Windows oracle command startup regressions
         if: runner.os == 'Windows'
         run: uv run --no-project --python 3.12 python -m unittest ci.test_hue_windows_tools -v
