@@ -151,7 +151,8 @@ jobs:
     name: Sender library wheels (${{ matrix.target }})
     needs: [plan, lint, native-kernel]
     runs-on: ${{ matrix.runner }}
-    # armv7l compiles under QEMU emulation, several times slower than native.
+    # armv7l compiles under QEMU emulation on runners without AArch32, several
+    # times slower than native.
     timeout-minutes: ${{ matrix.arch == 'armv7l' && 120 || 45 }}
     strategy:
       fail-fast: false
@@ -173,10 +174,20 @@ jobs:
           CHANNEL="$(sed -n 's/^channel *= *\"\([^\"]*\)\".*/\1/p' rust-toolchain.toml)"
           rustup toolchain install "$CHANNEL" --profile minimal
           echo "RUSTUP_TOOLCHAIN=$CHANNEL" >> "$GITHUB_ENV"
-      # Hosted arm64 runners no longer execute AArch32, so 32-bit ARM runs
-      # under QEMU user emulation.
-      - name: Register QEMU for 32-bit ARM
+      # Some hosted arm64 runners execute AArch32 natively and some do not.
+      # Register QEMU only where they do not: a registered handler takes
+      # precedence over native execution and is many times slower.
+      - name: Check for native AArch32
+        id: aarch32
         if: matrix.arch == 'armv7l'
+        run: |
+          if docker run --rm --platform linux/arm/v7 debian:trixie-slim@sha256:62bd423aeee912639ca8ee681c2b762cb3e25137e0a92b20be455898a9f034ad true; then
+            echo "native=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "native=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Register QEMU for 32-bit ARM
+        if: matrix.arch == 'armv7l' && steps.aarch32.outputs.native != 'true'
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         with:
           platforms: arm
@@ -320,10 +331,10 @@ jobs:
   native-wheel-runtime-armv7l:
     name: Installed native wheel (linux-armv7l, Python ${{ matrix.python }})
     needs: [native-wheels]
-    # The arm64 runner no longer executes AArch32 natively, so the 32-bit
-    # container runs under QEMU user emulation registered below. Its process
-    # still sees an aarch64 kernel, as on 32-bit Raspberry Pi OS with its
-    # default 64-bit kernel.
+    # Some arm64 runners execute AArch32 natively and some do not; QEMU user
+    # emulation is registered below only on those that do not. A native
+    # 32-bit process sees an aarch64 kernel, as on 32-bit Raspberry Pi OS with
+    # its default 64-bit kernel.
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     strategy:
@@ -339,7 +350,16 @@ jobs:
         with:
           name: sender-wheel-linux-armv7l
           path: wheelhouse
+      - name: Check for native AArch32
+        id: aarch32
+        run: |
+          if docker run --rm --platform linux/arm/v7 debian:trixie-slim@sha256:62bd423aeee912639ca8ee681c2b762cb3e25137e0a92b20be455898a9f034ad true; then
+            echo "native=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "native=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Register QEMU for 32-bit ARM
+        if: steps.aarch32.outputs.native != 'true'
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         with:
           platforms: arm
