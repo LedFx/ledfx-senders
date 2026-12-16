@@ -747,7 +747,9 @@ def test_oracle_enforces_identity(
         client.stdin.write(b"strict-oracle-identity-check")
         client.stdin.flush()
         if accepted:
-            assert oracle.receive(28, 2) == b"strict-oracle-identity-check"
+            # Starting openssl and its DTLS handshake can take seconds on a
+            # Windows runner; receive returns as soon as the bytes arrive.
+            assert oracle.receive(28, 10) == b"strict-oracle-identity-check"
             assert oracle.identity == IDENTITY
             assert oracle.negotiated == ("DTLSv1.2", "PSK-AES128-GCM-SHA256")
         else:
