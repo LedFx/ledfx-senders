@@ -130,6 +130,8 @@ jobs:
           enable-cache: false
       - name: Supply independent test toolchain
         run: |
+          # packages.microsoft.com answers 403 at times, failing apt-get update; nothing here installs from it.
+          sudo find /etc/apt/sources.list.d -type f -exec grep -q packages.microsoft.com {} \; -print -delete
           sudo apt-get update
           sudo apt-get install -y libssl-dev openssl
           CHANNEL="$(sed -n 's/^channel *= *\"\([^\"]*\)\".*/\1/p' rust-toolchain.toml)"
@@ -264,11 +266,16 @@ jobs:
       - name: Supply Linux independent OpenSSL test headers
         if: runner.os == 'Linux'
         run: |
+          # packages.microsoft.com answers 403 at times, failing apt-get update; nothing here installs from it.
+          sudo find /etc/apt/sources.list.d -type f -exec grep -q packages.microsoft.com {} \; -print -delete
           sudo apt-get update
           sudo apt-get install -y libssl-dev openssl
       - name: Supply macOS OpenSSL 3 test tooling
         if: runner.os == 'macOS'
-        run: HOMEBREW_NO_AUTO_UPDATE=1 brew install openssl@3
+        # The images already ship openssl@3. Homebrew has no Intel bottles since
+        # September 2026, so letting it upgrade one compiles OpenSSL from source
+        # and runs past the job's timeout on macos-x86_64.
+        run: HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 brew install openssl@3
       - name: Windows oracle command startup regressions
         if: runner.os == 'Windows'
         run: uv run --no-project --python 3.12 python -m unittest ci.test_hue_windows_tools -v
@@ -419,6 +426,8 @@ jobs:
           enable-cache: false
       - name: Build and test outside any source checkout
         run: |
+          # packages.microsoft.com answers 403 at times, failing apt-get update; nothing here installs from it.
+          sudo find /etc/apt/sources.list.d -type f -exec grep -q packages.microsoft.com {} \; -print -delete
           sudo apt-get update
           sudo apt-get install -y libssl-dev openssl
           CHANNEL="$(sed -n 's/^channel *= *\"\([^\"]*\)\".*/\1/p' rust-toolchain.toml)"
