@@ -2,5 +2,12 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "github>LedFx/renovate-config"
+  ],
+  "packageRules": [
+    {
+      "description": "rtc-dtls pins exact rtc-crypto and rtc-shared versions, so the rtc crates must move together",
+      "matchPackageNames": ["/^rtc-/"],
+      "groupName": "rtc crates"
+    }
   ]
 }
