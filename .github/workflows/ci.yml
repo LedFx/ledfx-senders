@@ -151,7 +151,8 @@ jobs:
     name: Sender library wheels (${{ matrix.target }})
     needs: [plan, lint, native-kernel]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    # armv7l compiles under QEMU emulation, several times slower than native.
+    timeout-minutes: ${{ matrix.arch == 'armv7l' && 120 || 45 }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
@@ -172,6 +173,13 @@ jobs:
           CHANNEL="$(sed -n 's/^channel *= *\"\([^\"]*\)\".*/\1/p' rust-toolchain.toml)"
           rustup toolchain install "$CHANNEL" --profile minimal
           echo "RUSTUP_TOOLCHAIN=$CHANNEL" >> "$GITHUB_ENV"
+      # Hosted arm64 runners no longer execute AArch32, so 32-bit ARM runs
+      # under QEMU user emulation.
+      - name: Register QEMU for 32-bit ARM
+        if: matrix.arch == 'armv7l'
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm
       # Linux builds and auditwheel repair occur inside pinned manylinux images.
       # Windows/macOS repair runs with cibuildwheel's platform tools.
       - name: Build portable sender library wheels
@@ -312,10 +320,12 @@ jobs:
   native-wheel-runtime-armv7l:
     name: Installed native wheel (linux-armv7l, Python ${{ matrix.python }})
     needs: [native-wheels]
-    # AArch32 runs natively on this runner. A 32-bit process here sees an
-    # aarch64 kernel, as on 32-bit Raspberry Pi OS with its default 64-bit kernel.
+    # The arm64 runner no longer executes AArch32 natively, so the 32-bit
+    # container runs under QEMU user emulation registered below. Its process
+    # still sees an aarch64 kernel, as on 32-bit Raspberry Pi OS with its
+    # default 64-bit kernel.
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 20
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -329,6 +339,10 @@ jobs:
         with:
           name: sender-wheel-linux-armv7l
           path: wheelhouse
+      - name: Register QEMU for 32-bit ARM
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm
       # "system" is Debian's Python 3.13 with its NumPy and the full test suite.
       - name: Install and exercise the armv7l wheel in 32-bit Debian
         env:

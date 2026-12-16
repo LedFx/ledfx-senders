@@ -100,7 +100,8 @@ arch = "aarch64"
 runner = "ubuntu-24.04-arm"
 target = "linux-aarch64"
 
-# 32-bit Raspberry Pi OS (armhf). The AArch64 runner executes AArch32 natively.
+# 32-bit Raspberry Pi OS (armhf). The AArch64 runner no longer executes AArch32
+# natively; CI registers QEMU user emulation for it before building.
 [[tool.release-ci.targets]]
 platform = "linux"
 arch = "armv7l"
