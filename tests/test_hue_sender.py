@@ -23,7 +23,7 @@ IDENTITY = b"hue-fixture"
 KEY = bytes(range(16))
 
 
-def make_sender(port: int = 2100) -> "HueSender":
+def make_sender(port: int = 2100, send_timeout: float = 0.2) -> "HueSender":
     from ledfx_senders.hue import HueSender
 
     return HueSender(
@@ -33,6 +33,7 @@ def make_sender(port: int = 2100) -> "HueSender":
         client_key=KEY,
         entertainment_id=UUID,
         channel_ids=(7,),
+        send_timeout=send_timeout,
     )
 
 
@@ -307,7 +308,11 @@ def test_uppercase_uuid_is_preserved(oracle: StrictOracle) -> None:
 
 @pytest.mark.hue_oracle
 def test_snapshot_owns_mutable_frame_before_session_lock(oracle: StrictOracle) -> None:
-    sender = make_sender(oracle.port)
+    # The send deadline starts before the worker parks on the gate, so the main
+    # thread's steps below count against it. The default 0.2 s ran out on
+    # free-threaded macOS runners; this test is about frame ownership, and a
+    # generous budget still fails a send that hangs.
+    sender = make_sender(oracle.port, send_timeout=5.0)
     sender.connect()
     frame = bytearray(b"\1\2\3")
     gate = _native._TestLockGate()
