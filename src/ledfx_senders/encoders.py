@@ -73,6 +73,25 @@ def _rgb(frame: Frame, limit: int, policy: Policy) -> tuple[Frame, int, int]:
     return np.ascontiguousarray(frame, dtype=np.uint8), 0, len(frame)
 
 
+def _nanoleaf_layout(version: int, panel_ids: tuple[int, ...]) -> None:
+    """NanoleafSender's layout rule; the caller has checked version is 1 or 2."""
+    if not isinstance(panel_ids, tuple):
+        raise TypeError("panel_ids must be an immutable tuple")
+    maximum = 255 if version == 1 else 8188
+    if not 1 <= len(panel_ids) <= maximum or len(set(panel_ids)) != len(panel_ids):
+        raise ValueError("panel IDs must be unique and fit one datagram")
+    for panel_id in panel_ids:
+        _integer(panel_id, "panel ID", 0, 255 if version == 1 else 65535)
+
+
+def _nanoleaf_frame(frame: Frame, panels: int) -> tuple[Frame, int, int]:
+    """One clamped RGB level per configured panel, as NanoleafSender sends."""
+    normalized, kind, count = _rgb(frame, panels, "clip")
+    if count != panels:
+        raise ValueError("RGB shape must match every configured panel")
+    return normalized, kind, count
+
+
 def encode_adalight(frame: Frame, color_order: str) -> bytes:
     """Adafruit inclusive u16 count (N-1), checksum and ordered RGB."""
     if color_order not in ("RGB", "RBG", "GRB", "GBR", "BRG", "BGR"):

@@ -17,7 +17,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn banks(version: u8, ids: &[u16]) -> Result<Banks, &'static str> {
+/// The panel layouts the sender accepts: 1..=255 u8 IDs for version 1,
+/// 1..=8188 u16 IDs for version 2, every ID unique.
+pub(crate) fn check_layout(version: u8, ids: &[u16]) -> Result<(), &'static str> {
     let limit = match version {
         1 => 255,
         2 => 8188,
@@ -30,6 +32,11 @@ fn banks(version: u8, ids: &[u16]) -> Result<Banks, &'static str> {
     {
         return Err("invalid Nanoleaf panel layout");
     }
+    Ok(())
+}
+
+fn banks(version: u8, ids: &[u16]) -> Result<Banks, &'static str> {
+    check_layout(version, ids)?;
     let mut packet = if version == 1 {
         vec![ids.len() as u8]
     } else {
