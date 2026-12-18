@@ -30,6 +30,22 @@ The former `packet_senders` module retains compatibility exports for its five
 sender classes. Import E1.31 `ChannelLayout` from `ledfx_senders.e131`;
 `e131_buffer` contains the low-level packet banks and normalization helpers.
 
+Every sender's `destination` is a `str` or an `ipaddress.IPv4Address` or
+`IPv6Address`. A string resolves as before: the UDP senders look it up with
+`socket.gethostbyname`, so a host name or IPv4 literal works, and `E131Sender`
+also takes `"multicast"`. An address object needs no lookup: the native engine
+converts it directly. The UDP senders (E1.31, DDP, OPC, Art-Net, OSC, UDP
+realtime and Nanoleaf) send over IPv4 only, so an `IPv6Address` raises
+`ValueError` when the sender is constructed. `HueSender` works over both.
+
+```python
+from ipaddress import IPv4Address
+
+from ledfx_senders import DDPSender
+
+sender = DDPSender(300, destination=IPv4Address("192.0.2.10"))
+```
+
 `ChannelLayout` counts channels, not RGB pixels. `send` owns a snapshot before
 native conversion and submission. Callers must not mutate an input while its
 snapshot is being taken. Call `service` regularly for idle refresh and discovery.
@@ -323,7 +339,7 @@ send plus cleanup can therefore exceed 200ms. `close(False)` omits blackout.
 from ledfx_senders import HueSender
 
 sender = HueSender(
-    destination="192.0.2.1",  # numeric IPv4 or IPv6; no DNS lookup
+    destination="192.0.2.1",  # numeric IPv4 or IPv6, or an ipaddress object; no DNS lookup
     psk_identity=b"application-identity",  # supply actual provisioned identity
     client_key=bytes.fromhex("00112233445566778899aabbccddeeff"),
     entertainment_id="12345678-1234-1234-1234-123456789abc",
