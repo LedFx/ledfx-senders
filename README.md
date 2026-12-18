@@ -372,9 +372,10 @@ separate measurement.
 
 `ledfx_senders.encoders` provides `encode_adalight(frame, color_order)`,
 `encode_openrgb(frame, device_id)`, `encode_hue(frame, entertainment_id,
-channel_ids, sequence)`, and `encode_govee(frame, stretch)`. Each returns owned
-`bytes`; encoder callers keep their serial, OpenRGB v3 TCP, Hue DTLS or Govee
-shared socket session. `HueSender` owns its DTLS session instead. `RGBGather(permutation).encode(frame)` caches an immutable RGB
+channel_ids, sequence)`, `encode_govee(frame, stretch)`, and
+`encode_nanoleaf_anim_data(frame, version, panel_ids)`. The first four return
+owned `bytes` and the Nanoleaf encoder a `str`; encoder callers keep their
+serial, OpenRGB v3 TCP, Hue DTLS, Govee shared socket or Nanoleaf HTTP session. `HueSender` owns its DTLS session instead. `RGBGather(permutation).encode(frame)` caches an immutable RGB
 permutation for SDK-owned streaming; it does not implement SDK transport.
 
 For example, encoding bytes does not open or negotiate a device session:
@@ -427,6 +428,20 @@ The [manufacturer's API documentation](https://nanoleaf.atlassian.net/wiki/space
 (version 8, 2026-07-08) recommends streaming no faster than 10 Hz; benchmark CPU
 capacity is not a firmware or hardware-rate claim. Large datagrams are tested
 for encoding bounds separately from small loopback delivery.
+
+`encode_nanoleaf_anim_data(frame, version, panel_ids)` returns the `animData`
+text of a Nanoleaf custom display effect, the frame LedFx's TCP mode sends in its
+`/effects` PUT: the panel count, then `<id> 1 <r> <g> <b> 0 0` for each panel
+in `panel_ids` order (one frame, white 0, transition 0), all separated by single
+spaces. For example, `encode_nanoleaf_anim_data(bytes([17, 34, 51]), 1, (7,))`
+is `"1 7 1 17 34 51 0 0"`. It accepts exactly the layouts and frames
+`NanoleafSender` accepts for that version, so an empty layout, a repeated ID or a
+frame of another size raises; version 2 keeps the sender's 8188-panel limit.
+Levels follow the sender's rule: clamp to 0..255, then truncate. For finite
+levels within the int64 range this gives the same text as LedFx's
+`astype(int).clip(0, 255)`. Beyond it the results differ: 1e300 becomes 255
+rather than 0, and NaN or an infinite level raises `ValueError` rather than
+becoming 0. The caller sends the text in its own HTTP request.
 
 The encoders reuse the validated float-conversion dispatch. Accepted portable
 packing routes use preallocated output at 128+ pixels for non-identity Adalight

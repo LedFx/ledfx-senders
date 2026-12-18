@@ -5,7 +5,7 @@ from typing import Self
 
 from ledfx_senders import _native
 from ledfx_senders._validation import _integer
-from ledfx_senders.encoders import _rgb
+from ledfx_senders.encoders import _nanoleaf_frame, _nanoleaf_layout
 from ledfx_senders.frames import Frame
 
 
@@ -32,13 +32,7 @@ class NanoleafSender:
     ) -> None:
         _integer(version, "version", 1, 2)
         _integer(port, "port", 1, 65535)
-        if not isinstance(panel_ids, tuple):
-            raise TypeError("panel_ids must be an immutable tuple")
-        maximum = 255 if version == 1 else 8188
-        if not 1 <= len(panel_ids) <= maximum or len(set(panel_ids)) != len(panel_ids):
-            raise ValueError("panel IDs must be unique and fit one datagram")
-        for panel_id in panel_ids:
-            _integer(panel_id, "panel ID", 0, 255 if version == 1 else 65535)
+        _nanoleaf_layout(version, panel_ids)
         self._count = len(panel_ids)
         address = socket.gethostbyname(destination)
         self._engine = _native.NanoleafEngine(
@@ -60,9 +54,7 @@ class NanoleafSender:
         return sender
 
     def send(self, frame: Frame) -> None:
-        normalized, _, count = _rgb(frame, self._count, "clip")
-        if count != self._count:
-            raise ValueError("RGB shape must match every configured panel")
+        normalized, _, _ = _nanoleaf_frame(frame, self._count)
         self._engine.send(normalized)
 
     def close(self) -> None:

@@ -52,6 +52,10 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(encoders::encode_openrgb, module)?)?;
     module.add_function(wrap_pyfunction!(encoders::encode_hue, module)?)?;
     module.add_function(wrap_pyfunction!(encoders::encode_govee, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        encoders::encode_nanoleaf_anim_data,
+        module
+    )?)?;
     Ok(())
 }
 
