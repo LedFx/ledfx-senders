@@ -9,7 +9,7 @@ runtime dependency.
 from ledfx_senders import E131Sender, Frame
 from ledfx_senders.e131 import ChannelLayout
 
-sender = E131Sender(ChannelLayout(300), destination="127.0.0.1", source_name="example")
+sender = E131Sender.unicast(ChannelLayout(300), "127.0.0.1", source_name="example")
 frame: Frame = bytes(300)
 try:
     sender.send(frame)
@@ -31,10 +31,9 @@ sender classes. Import E1.31 `ChannelLayout` from `ledfx_senders.e131`;
 `e131_buffer` contains the low-level packet banks and normalization helpers.
 
 Every sender's `destination` is a `str` or an `ipaddress.IPv4Address` or
-`IPv6Address`. A string resolves as before: the UDP senders look it up with
-`socket.gethostbyname`, so a host name or IPv4 literal works, and `E131Sender`
-also takes `"multicast"`. An address object needs no lookup: the native engine
-converts it directly. The UDP senders (E1.31, DDP, OPC, Art-Net, OSC, UDP
+`IPv6Address`. The UDP senders look a string up with `socket.gethostbyname`, so
+a host name or IPv4 literal works. An address object needs no lookup: the native
+engine converts it directly. The UDP senders (E1.31, DDP, OPC, Art-Net, OSC, UDP
 realtime and Nanoleaf) send over IPv4 only, so an `IPv6Address` raises
 `ValueError` when the sender is constructed. `HueSender` works over both.
 
@@ -45,6 +44,23 @@ from ledfx_senders import DDPSender
 
 sender = DDPSender(300, destination=IPv4Address("192.0.2.10"))
 ```
+
+`E131Sender` has two constructors:
+
+- `E131Sender.unicast(layout, destination, *, source_name, port=5568, priority=100,
+  cid=None, sync_universe=63999, clock=time.monotonic)` sends every universe to
+  one receiver. A multicast group address, or the string `"multicast"`, raises
+  `ValueError`.
+- `E131Sender.multicast(layout, *, source_name, priority=100, cid=None,
+  sync_universe=63999, clock=time.monotonic)` sends each universe to its own
+  group, 239.255.<high byte>.<low byte>. `e131_packet.multicast_address(universe)`
+  returns that group as an `IPv4Address`.
+
+Both send synchronization and discovery packets to their standard multicast
+groups on port 5568. Each builds an `E131Destinations` (from `ledfx_senders.e131`)
+and passes it to `E131Sender(layout, destinations, *, source_name, ...)`. Its own
+`E131Destinations.unicast(destination, port=5568)` and `E131Destinations.multicast()`
+make the same checks, and a group address is refused however one is built.
 
 `ChannelLayout` counts channels, not RGB pixels. `send` owns a snapshot before
 native conversion and submission. Callers must not mutate an input while its
