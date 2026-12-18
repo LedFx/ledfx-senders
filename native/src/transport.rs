@@ -45,6 +45,36 @@ impl ReceiverSocket {
         }
         Ok(&self.socket)
     }
+
+    /// Windows reports a receiver's ICMP port-unreachable on the socket's next
+    /// receive, as WSAECONNRESET, where Linux and macOS report it on the next
+    /// send. Receive what is waiting before sending, so the send reports it.
+    /// Every report waiting is taken, so none is left for after the receiver
+    /// is back. Nothing reads the receiver's own datagrams: they are dropped.
+    #[cfg(windows)]
+    fn take_reported_error(&self) -> io::Result<()> {
+        const WSAEMSGSIZE: i32 = 10040;
+        if !self.connected.get() {
+            return Ok(());
+        }
+        let mut reported = None;
+        let mut datagram = [0u8; 2048];
+        for _ in 0..64 {
+            match self.socket.recv(&mut datagram) {
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                // A datagram larger than the buffer, dropped like the rest.
+                Err(error) if error.raw_os_error() == Some(WSAEMSGSIZE) => {}
+                Err(error) => {
+                    reported.get_or_insert(error);
+                }
+                Ok(_) => {}
+            }
+        }
+        match reported {
+            Some(error) => Err(refused_not_reset(error)),
+            None => Ok(()),
+        }
+    }
 }
 
 /// The socket a run of datagrams goes out on.
@@ -344,6 +374,10 @@ impl DatagramTransport for SocketTransport {
     fn send_batch(&mut self, packets: &[Datagram<'_>], deadline: Instant) -> io::Result<usize> {
         if self.closed() {
             return Err(io::Error::new(io::ErrorKind::NotConnected, "closed socket"));
+        }
+        #[cfg(windows)]
+        if let Some(receiver) = &self.receiver {
+            receiver.take_reported_error()?;
         }
         // The socket the last submission used, for the readiness wait after it
         // would block.
