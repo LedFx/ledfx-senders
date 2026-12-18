@@ -1,12 +1,13 @@
 """Shared packet and stateful sender implementation details."""
 
-import socket
+from ipaddress import IPv4Address, IPv6Address
 from typing import ClassVar, Self, cast
 
 import numpy as np
 from numpy.typing import NDArray
 
 from ledfx_senders import _native
+from ledfx_senders._destination import SocketDestination, socket_destination
 from ledfx_senders._validation import _integer
 from ledfx_senders.frames import Frame
 
@@ -61,13 +62,13 @@ class _PacketSender:
     def _initialize(
         self,
         count: int,
-        destination: str,
+        destination: str | IPv4Address | IPv6Address,
         port: int,
         identifier: int,
         mode: str = "socket",
         backend: str = "batched",
         batch_size: int = 64,
-        override_destination: str | None = None,
+        override_destination: SocketDestination | None = None,
     ) -> None:
         opc = self._protocol == "opc"
         _integer(
@@ -80,12 +81,12 @@ class _PacketSender:
         _integer(
             identifier, "channel" if opc else "destination_id", 0 if opc else 1, 255
         )
-        address = socket.gethostbyname(destination)
+        address = socket_destination(destination, port)
         self.channel_count = count * 3 if opc else count
         self._engine = _native.PacketEngine(
             self._protocol,
             count,
-            f"{address}:{port}",
+            address,
             identifier,
             mode,
             backend,
@@ -98,14 +99,14 @@ class _PacketSender:
         cls,
         count: int,
         *,
-        destination: str,
+        destination: str | IPv4Address | IPv6Address,
         mode: str,
         port: int | None = None,
         destination_id: int = 1,
         channel: int = 0,
         backend: str = "batched",
         batch_size: int = 64,
-        override_destination: str | None = None,
+        override_destination: SocketDestination | None = None,
     ) -> Self:
         sender = cls.__new__(cls)
         opc = cls._protocol == "opc"
@@ -153,7 +154,7 @@ class _StatefulSender:
     def _initialize_stateful(
         self,
         *,
-        destination: str,
+        destination: str | IPv4Address | IPv6Address,
         port: int,
         pixel_count: int,
         mode_name: str,
@@ -164,7 +165,7 @@ class _StatefulSender:
         mode: str,
         backend: str,
         batch_size: int,
-        override_destination: str | None,
+        override_destination: SocketDestination | None,
     ) -> None:
         _integer(
             pixel_count,
@@ -175,11 +176,11 @@ class _StatefulSender:
         _integer(port, "port", 1, 65535)
         _integer(timeout, "timeout", 1, 255)
         self.channel_count = pixel_count * 3
-        address = socket.gethostbyname(destination)
+        address = socket_destination(destination, port)
         self._engine = _native.StatefulEngine(
             self._protocol,
             pixel_count,
-            f"{address}:{port}",
+            address,
             mode_name,
             paths,
             timeout,

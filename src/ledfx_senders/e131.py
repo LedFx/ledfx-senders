@@ -1,13 +1,14 @@
 """Synchronous E1.31 sender backed by owned native packet storage."""
 
 import logging
-import socket
 import time
 from collections.abc import Callable
+from ipaddress import IPv4Address, IPv6Address
 from uuid import UUID, uuid4
 
 from ledfx_senders import _native as _e131
 from ledfx_senders import e131_packet
+from ledfx_senders._destination import SocketDestination, socket_destination
 from ledfx_senders.e131_buffer import ChannelLayout, normalize_frame
 from ledfx_senders.frames import Frame
 
@@ -21,7 +22,7 @@ class E131Sender:
         self,
         layout: ChannelLayout,
         *,
-        destination: str,
+        destination: str | IPv4Address | IPv6Address,
         source_name: str,
         priority: int = 100,
         cid: UUID | None = None,
@@ -37,7 +38,7 @@ class E131Sender:
     def _initialize(
         self,
         layout: ChannelLayout,
-        destination: str,
+        destination: str | IPv4Address | IPv6Address,
         source_name: str,
         priority: int,
         cid: UUID | None,
@@ -59,13 +60,11 @@ class E131Sender:
             )
             for u in layout.universes
         ]
-        address = (
-            None if destination == "multicast" else socket.gethostbyname(destination)
+        destinations: list[SocketDestination] = (
+            [f"{e131_packet.multicast_address(u)}:5568" for u in layout.universes]
+            if destination == "multicast"
+            else [socket_destination(destination, 5568)] * len(layout.universes)
         )
-        destinations = [
-            f"{address or e131_packet.multicast_address(u)}:5568"
-            for u in layout.universes
-        ]
         self._arguments = (
             templates,
             layout.spans,
@@ -86,12 +85,12 @@ class E131Sender:
         cls,
         layout: ChannelLayout,
         *,
-        destination: str,
+        destination: str | IPv4Address | IPv6Address,
         source_name: str,
         mode: str,
         backend: str = "batched",
         batch_size: int = 64,
-        override_destination: str | None = None,
+        override_destination: SocketDestination | None = None,
         priority: int = 100,
         cid: UUID | None = None,
         sync_universe: int = 63999,

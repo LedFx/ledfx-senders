@@ -1,12 +1,13 @@
 """Art-Net sender with cached channel layout and owned UDP transport."""
 
-import socket
+from ipaddress import IPv4Address, IPv6Address
 from typing import Self, cast
 
 import numpy as np
 from numpy.typing import NDArray
 
 from ledfx_senders import _native
+from ledfx_senders._destination import SocketDestination, socket_destination
 from ledfx_senders._validation import _integer
 from ledfx_senders.frames import Frame
 
@@ -25,7 +26,7 @@ class ArtNetSender:
     def __init__(
         self,
         *,
-        destination: str,
+        destination: str | IPv4Address | IPv6Address,
         port: int,
         universe: int,
         packet_size: int,
@@ -99,7 +100,7 @@ class ArtNetSender:
     def _setup(
         self,
         *,
-        destination: str,
+        destination: str | IPv4Address | IPv6Address,
         port: int,
         universe: int,
         packet_size: int,
@@ -115,7 +116,7 @@ class ArtNetSender:
         mode: str = "socket",
         backend: str = "batched",
         batch_size: int = 64,
-        override_destination: str | None = None,
+        override_destination: SocketDestination | None = None,
     ) -> None:
         self.validate_layout(
             pixel_count=pixel_count,
@@ -134,10 +135,10 @@ class ArtNetSender:
         self.channel_count = pixel_count * 3
         self._indices = ["RGB".index(c) for c in rgb_order]
         self._white = white_mode
-        address = socket.gethostbyname(destination)
+        address = socket_destination(destination, port)
         self._engine = _native.ArtNetEngine(
             pixel_count,
-            f"{address}:{port}",
+            address,
             universe,
             packet_size,
             even_packet_size,
@@ -158,7 +159,7 @@ class ArtNetSender:
     def _test_sender(
         cls,
         *,
-        destination: str,
+        destination: str | IPv4Address | IPv6Address,
         port: int,
         universe: int,
         packet_size: int,
@@ -174,7 +175,7 @@ class ArtNetSender:
         mode: str,
         backend: str = "batched",
         batch_size: int = 64,
-        override_destination: str | None = None,
+        override_destination: SocketDestination | None = None,
     ) -> Self:
         s = cls.__new__(cls)
         s._setup(

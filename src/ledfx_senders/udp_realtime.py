@@ -1,7 +1,9 @@
 """WLED realtime sender with original-value traffic suppression."""
 
+from ipaddress import IPv4Address, IPv6Address
 from typing import Self
 
+from ledfx_senders._destination import SocketDestination
 from ledfx_senders._sender import _StatefulSender
 
 
@@ -18,7 +20,7 @@ class UDPRealtimeSender(_StatefulSender):
     def __init__(
         self,
         *,
-        destination: str,
+        destination: str | IPv4Address | IPv6Address,
         pixel_count: int,
         packet_type: str,
         timeout: int,
@@ -39,7 +41,7 @@ class UDPRealtimeSender(_StatefulSender):
     def _setup(
         self,
         *,
-        destination: str,
+        destination: str | IPv4Address | IPv6Address,
         pixel_count: int,
         packet_type: str,
         timeout: int,
@@ -49,7 +51,7 @@ class UDPRealtimeSender(_StatefulSender):
         mode: str = "socket",
         backend: str = "batched",
         batch_size: int = 64,
-        override_destination: str | None = None,
+        override_destination: SocketDestination | None = None,
     ) -> None:
         self._initialize_stateful(
             destination=destination,
@@ -70,7 +72,7 @@ class UDPRealtimeSender(_StatefulSender):
     def _test_sender(
         cls,
         *,
-        destination: str,
+        destination: str | IPv4Address | IPv6Address,
         pixel_count: int,
         packet_type: str,
         timeout: int,
@@ -80,7 +82,7 @@ class UDPRealtimeSender(_StatefulSender):
         mode: str,
         backend: str = "batched",
         batch_size: int = 64,
-        override_destination: str | None = None,
+        override_destination: SocketDestination | None = None,
     ) -> Self:
         sender = cls.__new__(cls)
         sender._setup(
