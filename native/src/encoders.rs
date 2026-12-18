@@ -146,12 +146,29 @@ fn encode<F>(
 where
     F: FnOnce(&[u8]) -> Vec<u8> + Send,
 {
+    let packet = convert(py, frame, kind, count, policy, pack)?;
+    Ok(PyBytes::new(py, &packet).unbind())
+}
+
+/// Snapshot and convert the frame, then pack its RGB bytes detached.
+fn convert<F, T>(
+    py: Python<'_>,
+    frame: &Bound<'_, PyAny>,
+    kind: u8,
+    count: usize,
+    policy: NumericPolicy,
+    pack: F,
+) -> PyResult<T>
+where
+    F: FnOnce(&[u8]) -> T + Send,
+    T: Send,
+{
     let view = PyMemoryView::from(frame)?;
     let mut channels = Channels::default();
     channels.snapshot(py, &view, kind, count * 3)?;
     let result = py.detach(|| channels.convert(policy).map(pack));
     drop(view);
-    Ok(PyBytes::new(py, &result.map_err(error)?).unbind())
+    result.map_err(error)
 }
 
 #[pyfunction]
@@ -231,6 +248,24 @@ pub fn encode_govee(
     }
     encode(py, frame, kind, count, NumericPolicy::Wrap, |rgb| {
         pack_govee(rgb, count, stretch)
+    })
+}
+
+#[pyfunction]
+pub fn encode_nanoleaf_anim_data(
+    py: Python<'_>,
+    frame: &Bound<'_, PyAny>,
+    kind: u8,
+    count: usize,
+    version: u8,
+    ids: Vec<u16>,
+) -> PyResult<String> {
+    crate::nanoleaf::check_layout(version, &ids).map_err(PyValueError::new_err)?;
+    if ids.len() != count {
+        return Err(PyValueError::new_err("invalid Nanoleaf panel layout"));
+    }
+    convert(py, frame, kind, count, NumericPolicy::Clip, |rgb| {
+        pack_nanoleaf_anim_data(rgb, &ids)
     })
 }
 
@@ -356,6 +391,18 @@ fn pack_govee(rgb: &[u8], count: usize, stretch: bool) -> Vec<u8> {
     out
 }
 
+/// Text animData: panel count, then per panel its ID, one frame, RGB, white 0
+/// and transition 0, all separated by single spaces.
+fn pack_nanoleaf_anim_data(rgb: &[u8], ids: &[u16]) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(5 + ids.len() * 28);
+    out.push_str(&ids.len().to_string());
+    for (id, [r, g, b]) in ids.iter().zip(rgb.as_chunks::<3>().0) {
+        write!(out, " {id} 1 {r} {g} {b} 0 0").expect("writing to a String cannot fail");
+    }
+    out
+}
+
 fn pack_adalight_bulk(rgb: &[u8], count: usize, indices: [usize; 3]) -> Vec<u8> {
     let mut output = vec![0; 6 + rgb.len()];
     let [high, low] = ((count - 1) as u16).to_be_bytes();
@@ -437,6 +484,14 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn nanoleaf_anim_data_lists_each_panel_in_layout_order() {
+        assert_eq!(
+            pack_nanoleaf_anim_data(&[17, 34, 51, 0, 255, 9], &[65535, 7]),
+            "2 65535 1 17 34 51 0 0 7 1 0 255 9 0 0"
+        );
     }
 
     #[test]

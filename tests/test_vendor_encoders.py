@@ -6,9 +6,9 @@ import struct
 
 import numpy as np
 import pytest
-from numpy.typing import DTypeLike
+from numpy.typing import DTypeLike, NDArray
 
-from ledfx_senders import Frame
+from ledfx_senders import Frame, NanoleafSender
 from ledfx_senders import encoders as vendor
 
 
@@ -229,3 +229,174 @@ def test_longdouble_wrap_cutoff_preserves_low_bits_before_narrowing() -> None:
     # each original scalar and establishes the independent truncation oracle.
     expected = bytes([int(values[0]) % 256, int(values[1]) % 256, 0])
     assert vendor.encode_adalight(frame, "RGB")[6:] == expected
+
+
+def ledfx_tcp_anim_data(panel_ids: tuple[int, ...], frame: NDArray[np.number]) -> str:
+    """LedFx's TCP custom-display animData, copied as an independent oracle.
+
+    LedFx d13612c6, ledfx/devices/nanoleaf.py: NanoleafDevice.flush (lines
+    335-337) fills the status twin, then _tcp_anim_data (lines 226-231).
+    """
+    status: dict[int, list[int]] = {}
+    for panel_id, col in zip(panel_ids, frame.astype(int).clip(0, 255)):
+        status[panel_id] = col.tolist()
+    anim_data = str(len(status))
+    for key, (r, g, b) in status.items():
+        anim_data += f" {key!s} 1 {r} {g} {b} 0 0"
+    return anim_data
+
+
+def test_nanoleaf_anim_data_literal() -> None:
+    frame = np.array([[17, 34, 51], [68, 85, 102]], dtype=np.uint8)
+    expected = "2 7 1 17 34 51 0 0 9 1 68 85 102 0 0"
+    assert vendor.encode_nanoleaf_anim_data(frame, 1, (7, 9)) == expected
+    assert vendor.encode_nanoleaf_anim_data(frame.tobytes(), 2, (7, 9)) == expected
+
+
+_rng = np.random.default_rng(20261218)
+
+
+@pytest.mark.parametrize(
+    ("version", "panel_ids", "frame"),
+    [
+        (1, (7, 9), np.array([[17, 34, 51], [68, 85, 102]], dtype=np.uint8)),
+        (
+            1,
+            (255, 0, 3),
+            np.array(
+                [[-0.9, 0.5, 255.9], [256.0, -300.7, 12.0], [1.99, 2.01, 254.999]]
+            ),
+        ),
+        (
+            2,
+            (65535, 1, 300),
+            np.array([[-1.5, 127.5, 300.25], [0, 1, 2], [255, 254, 253]], np.float32),
+        ),
+        (2, (9, 8, 7), np.array([[-5, 300, 128], [0, 255, 256], [1, 2, 3]])),
+        (2, (4, 2), np.array([[-7, 900, 31], [255, 0, 12]], dtype=np.int16)),
+        (1, tuple(range(255)), _rng.uniform(-50, 300, (255, 3))),
+        (2, tuple(range(8188)), _rng.uniform(-1e6, 1e6, (8188, 3))),
+        (2, tuple(range(65535, 65535 - 500, -1)), _rng.uniform(-9, 270, (500, 3))),
+    ],
+)
+def test_nanoleaf_anim_data_matches_current_ledfx_tcp_frame(
+    version: int, panel_ids: tuple[int, ...], frame: NDArray[np.number]
+) -> None:
+    got = vendor.encode_nanoleaf_anim_data(frame, version, panel_ids)
+    assert isinstance(got, str)
+    assert got == ledfx_tcp_anim_data(panel_ids, frame)
+
+
+def nanoleaf_udp_rgb(frame: NDArray[np.number], panel_ids: tuple[int, ...]) -> bytes:
+    """The RGB bytes NanoleafSender puts in its version-2 datagram."""
+    sender = NanoleafSender._test_sender(
+        destination="127.0.0.1",
+        port=60222,
+        version=2,
+        panel_ids=panel_ids,
+        mode="capture",
+    )
+    try:
+        sender.send(frame)
+        packet = sender._engine.captures()[0][0]
+    finally:
+        sender.close()
+    return b"".join(packet[4 + 8 * i : 7 + 8 * i] for i in range(len(panel_ids)))
+
+
+@pytest.mark.parametrize(
+    "frame",
+    [
+        np.array([[1e300, -1e300, 255.9], [2.0**63, -(2.0**63), 0.99]]),
+        np.array([[3e38, -3e38, 256.0], [-0.99, 1e10, 255.5]], dtype=np.float32),
+        np.array([[60000, -60000, 255.9], [256, -1, 1.5]], dtype=np.float16),
+        np.array([[2**64 - 1, 2**63, 255], [256, 0, 1]], dtype=np.uint64),
+        np.array([[2**63 - 1, -(2**63), 300], [-1, 0, 255]], dtype=np.int64),
+        np.array(
+            [
+                [np.finfo(np.longdouble).max, np.finfo(np.longdouble).min, 255.9],
+                [256, -1, 1.5],
+            ],
+            dtype=np.longdouble,
+        ),
+    ],
+)
+def test_nanoleaf_anim_data_clamps_then_truncates_like_the_udp_sender(
+    frame: NDArray[np.number],
+) -> None:
+    panel_ids = (11, 12)
+    rgb = nanoleaf_udp_rgb(frame, panel_ids)
+    (r1, g1, b1), (r2, g2, b2) = rgb[:3], rgb[3:]
+    expected = f"2 11 1 {r1} {g1} {b1} 0 0 12 1 {r2} {g2} {b2} 0 0"
+    assert vendor.encode_nanoleaf_anim_data(frame, 2, panel_ids) == expected
+
+
+def test_nanoleaf_anim_data_huge_levels_clamp_rather_than_zero() -> None:
+    frame = np.array([[1e300, -1e300, 255.9], [2.0**63, 1e19, 0.99]])
+    assert (
+        vendor.encode_nanoleaf_anim_data(frame, 2, (1, 2))
+        == "2 1 1 255 0 255 0 0 2 1 255 255 0 0 0"
+    )
+    unsigned = np.array([[2**64 - 1, 0, 256]], dtype=np.uint64)
+    assert vendor.encode_nanoleaf_anim_data(unsigned, 1, (5,)) == "1 5 1 255 0 255 0 0"
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), -float("inf")])
+@pytest.mark.parametrize("dtype", [np.float64, np.float32, np.float16, np.longdouble])
+def test_nanoleaf_anim_data_rejects_nonfinite_like_the_udp_sender(
+    bad: float, dtype: type[np.floating]
+) -> None:
+    frame = np.array([[1, 2, 3], [4, 5, bad]], dtype=dtype)
+    with pytest.raises(ValueError):
+        vendor.encode_nanoleaf_anim_data(frame, 2, (1, 2))
+    with pytest.raises(ValueError):
+        nanoleaf_udp_rgb(frame, (1, 2))
+
+
+@pytest.mark.parametrize(
+    ("version", "panel_ids"),
+    [
+        (1, (256,)),
+        (1, (-1,)),
+        (1, tuple(range(256))),
+        (2, (65536,)),
+        (2, tuple(range(8189))),
+        (2, (1, 1)),
+        (1, (3, 4, 3)),
+        (2, (True,)),
+        (2, [1, 2]),
+        (0, (1,)),
+        (3, (1,)),
+    ],
+)
+def test_nanoleaf_anim_data_rejects_bad_layouts(
+    version: int, panel_ids: tuple[int, ...]
+) -> None:
+    frame = np.zeros((len(panel_ids), 3), dtype=np.uint8)
+    with pytest.raises((ValueError, TypeError)):
+        vendor.encode_nanoleaf_anim_data(frame, version, panel_ids)
+
+
+@pytest.mark.parametrize(
+    "frame",
+    [
+        np.zeros((1, 3)),
+        np.zeros((3, 3)),
+        np.zeros((2, 4)),
+        np.zeros(6),
+        bytes(5),
+        bytes(9),
+    ],
+)
+def test_nanoleaf_anim_data_rejects_frames_not_matching_the_layout(
+    frame: Frame,
+) -> None:
+    with pytest.raises(ValueError):
+        vendor.encode_nanoleaf_anim_data(frame, 2, (1, 2))
+
+
+@pytest.mark.parametrize("frame", [np.zeros((0, 3)), b""])
+def test_nanoleaf_anim_data_rejects_an_empty_layout(frame: Frame) -> None:
+    # NanoleafSender refuses an empty layout too; LedFx never flushes one.
+    with pytest.raises(ValueError):
+        vendor.encode_nanoleaf_anim_data(frame, 2, ())

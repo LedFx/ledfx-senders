@@ -4,6 +4,8 @@ RGB ndarrays have shape (N, 3). Unsigned byte buffers contain packed RGB.
 Wrapping protocols truncate finite floats in [-2**31, 2**31) modulo 256;
 finite floats outside that domain become zero. Nonfinite levels are rejected.
 Hue instead preserves int-then-byte range checks and exception precedence.
+Nanoleaf animData clamps finite levels to 0..255 then truncates, as
+NanoleafSender does.
 Callers must not mutate input until encoding returns.
 """
 
@@ -136,6 +138,22 @@ def encode_govee(frame: Frame, stretch: bool) -> bytes:
         raise TypeError("stretch must be bool")
     data, kind, count = _rgb(frame, 255, "wrap")
     return _native.encode_govee(data, kind, count, stretch)
+
+
+def encode_nanoleaf_anim_data(
+    frame: Frame, version: int, panel_ids: tuple[int, ...]
+) -> str:
+    """Nanoleaf custom-display animData, as LedFx's TCP mode sends it.
+
+    The text is ``"<panels> <id> 1 <r> <g> <b> 0 0 ..."`` in panel_ids order:
+    one frame per panel, white 0, transition 0, for the caller's HTTP PUT. Layout and frame checks are NanoleafSender's. Levels
+    clamp to 0..255 then truncate, so a huge level becomes 255 rather than 0;
+    NaN and infinite levels raise ValueError.
+    """
+    _integer(version, "version", 1, 2)
+    _nanoleaf_layout(version, panel_ids)
+    data, kind, count = _nanoleaf_frame(frame, len(panel_ids))
+    return _native.encode_nanoleaf_anim_data(data, kind, count, version, panel_ids)
 
 
 class RGBGather:
