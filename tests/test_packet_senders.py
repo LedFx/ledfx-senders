@@ -346,13 +346,16 @@ def test_invalid_configuration(cls: type[Sender], count: int) -> None:
 
 def test_protocol_numeric_policies_are_distinct() -> None:
     from ledfx_senders import E131Sender
-    from ledfx_senders.e131 import ChannelLayout
+    from ledfx_senders.e131 import ChannelLayout, E131Destinations
 
     frame = np.array([[-1.0, 256.0, 300.0]])
     ddp = capture(DDPSender, 3)
     opc = capture(OPCSender, 1)
     strict = E131Sender._test_sender(
-        ChannelLayout(3), destination="127.0.0.1", source_name="policy", mode="capture"
+        ChannelLayout(3),
+        E131Destinations.unicast("127.0.0.1"),
+        source_name="policy",
+        mode="capture",
     )
     ddp.send(frame)
     opc.send(frame)

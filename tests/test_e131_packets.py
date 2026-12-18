@@ -1,5 +1,6 @@
 """Wire-format checks use literal E1.31 offsets, independent of the encoder."""
 
+from ipaddress import IPv4Address
 from pathlib import Path
 from typing import cast
 
@@ -135,8 +136,9 @@ def test_constants_and_bounds() -> None:
         126,
     )
     assert codec.DISCOVERY_ADDRESS == "239.255.250.214"
-    assert codec.multicast_address(1) == "239.255.0.1"
-    assert codec.multicast_address(63999) == "239.255.249.255"
+    assert codec.multicast_address(1) == IPv4Address("239.255.0.1")
+    assert codec.multicast_address(256) == IPv4Address("239.255.1.0")
+    assert codec.multicast_address(63999) == IPv4Address("239.255.249.255")
 
 
 def test_independent_decoder_and_malformed_lengths() -> None:

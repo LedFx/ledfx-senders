@@ -1,6 +1,7 @@
 """E1.31 setup-time packet templates; frame sending belongs to the native engine."""
 
 import struct
+from ipaddress import IPv4Address
 
 DEFAULT_PORT = 5568
 DATA_PACKET_SIZE = 638
@@ -101,6 +102,7 @@ def discovery_packets(
     return tuple(packets)
 
 
-def multicast_address(universe: int) -> str:
+def multicast_address(universe: int) -> IPv4Address:
+    """The universe's E1.31 multicast group, 239.255.<high byte>.<low byte>."""
     _integer(universe, 1, 63999, "universe")
-    return f"239.255.{universe >> 8}.{universe & 255}"
+    return IPv4Address(f"239.255.{universe >> 8}.{universe & 255}")

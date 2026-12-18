@@ -17,7 +17,7 @@ from ledfx_senders import (
     UDPRealtimeSender,
     _native,
 )
-from ledfx_senders.e131 import ChannelLayout
+from ledfx_senders.e131 import ChannelLayout, E131Destinations
 
 UUID = "12345678-1234-1234-1234-123456789abc"
 
@@ -27,9 +27,9 @@ Constructor = Callable[[object], object]
 UDP_SENDERS: dict[str, Constructor] = {
     "ddp": lambda destination: DDPSender(3, destination=destination),  # type: ignore[arg-type]
     "opc": lambda destination: OPCSender(1, destination=destination),  # type: ignore[arg-type]
-    "e131": lambda destination: E131Sender(
+    "e131": lambda destination: E131Sender.unicast(
         ChannelLayout(3),
-        destination=destination,  # type: ignore[arg-type]
+        destination,  # type: ignore[arg-type]
         source_name="typed",
     ),
     "artnet": lambda destination: ArtNetSender(
@@ -201,7 +201,7 @@ def test_native_typed_override_must_still_be_loopback() -> None:
 def test_e131_unicast_to_a_typed_address() -> None:
     sender = E131Sender._test_sender(
         ChannelLayout(3),
-        destination=IPv4Address("127.0.0.1"),
+        E131Destinations.unicast(IPv4Address("127.0.0.1")),
         source_name="typed",
         mode="capture",
         clock=lambda: 0.0,
@@ -221,7 +221,7 @@ def test_e131_typed_override_sends_over_loopback(backend: str) -> None:
         receiver.settimeout(2)
         sender = E131Sender._test_sender(
             ChannelLayout(3),
-            destination=IPv4Address("192.0.2.1"),
+            E131Destinations.unicast(IPv4Address("192.0.2.1")),
             source_name="typed",
             mode="socket",
             backend=backend,
