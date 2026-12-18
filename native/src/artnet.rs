@@ -3,7 +3,9 @@ use crate::{
     destination::SocketDestination,
     original::Original,
     sender::Transport,
-    transport::{Datagram, DatagramTransport, MemoryTransport, SocketTransport},
+    transport::{
+        Datagram, DatagramTransport, Destinations, MemoryTransport, SocketTransport, os_error,
+    },
 };
 use pyo3::{
     exceptions::{PyOSError, PyRuntimeError, PyValueError},
@@ -381,8 +383,14 @@ impl ArtNetEngine {
         }
         let transport = match mode {
             "socket" => {
-                let t = SocketTransport::new(backend == "batched", batch_size)
-                    .map_err(PyOSError::new_err)?;
+                // A broadcast has no one receiver to report gone.
+                let destinations = if broadcast {
+                    Destinations::Groups
+                } else {
+                    Destinations::Receiver(destination)
+                };
+                let t = SocketTransport::new(destinations, backend == "batched", batch_size)
+                    .map_err(os_error)?;
                 t.set_broadcast(broadcast).map_err(PyOSError::new_err)?;
                 Transport::Socket(t)
             }
@@ -446,7 +454,7 @@ impl ArtNetEngine {
             if e.kind() == io::ErrorKind::InvalidInput {
                 PyValueError::new_err(e.to_string())
             } else {
-                PyOSError::new_err(e)
+                os_error(e)
             }
         })
     }

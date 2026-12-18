@@ -20,7 +20,7 @@ pub mod transport;
 use crate::buffer::Banks;
 use crate::destination::SocketDestination;
 use crate::sender::{Sender, Transport};
-use crate::transport::{MemoryTransport, SocketTransport};
+use crate::transport::{Destinations, MemoryTransport, SocketTransport, os_error};
 use pyo3::types::{PyDict, PyMemoryView};
 use std::io;
 use std::net::SocketAddrV4;
@@ -71,6 +71,23 @@ use std::sync::Mutex;
 pub struct Engine {
     inner: Mutex<Sender<Transport>>,
 }
+/// The sockets an E1.31 engine needs. Unicast sends every universe to one
+/// receiver, which its socket connects to, but sync and discovery still go to
+/// their multicast groups. Multicast has no one receiver. A loopback override
+/// takes sync and discovery too, so everything goes to the one receiver.
+fn e131_destinations(universes: &[SocketAddrV4], remap: Option<SocketAddrV4>) -> Destinations {
+    if let Some(receiver) = remap {
+        return Destinations::Receiver(receiver);
+    }
+    match universes.first() {
+        Some(&receiver)
+            if !receiver.ip().is_multicast() && universes.iter().all(|&u| u == receiver) =>
+        {
+            Destinations::ReceiverAndGroups(receiver)
+        }
+        _ => Destinations::Groups,
+    }
+}
 // Mirrors setup-only binding arguments; grouping would obscure the public ABI.
 #[allow(clippy::too_many_arguments)]
 fn construct(
@@ -108,7 +125,12 @@ fn construct(
     }
     let transport = match mode {
         "socket" => Transport::Socket(
-            SocketTransport::new(backend == "batched", batch_size).map_err(PyOSError::new_err)?,
+            SocketTransport::new(
+                e131_destinations(&destinations, remap),
+                backend == "batched",
+                batch_size,
+            )
+            .map_err(os_error)?,
         ),
         "capture" | "discard" => Transport::Memory(MemoryTransport {
             capture: mode == "capture",
@@ -230,7 +252,7 @@ impl Engine {
             if e.kind() == io::ErrorKind::InvalidInput {
                 PyValueError::new_err(e.to_string())
             } else {
-                PyOSError::new_err(e)
+                os_error(e)
             }
         })
     }
@@ -243,7 +265,7 @@ impl Engine {
             let sender = &mut *guard;
             py.detach(|| sender.service(now))
         };
-        result.map_err(PyOSError::new_err)
+        result.map_err(os_error)
     }
     fn close(&self, py: Python<'_>, blackout: bool, now: f64) -> PyResult<()> {
         let mut guard = self

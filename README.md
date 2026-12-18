@@ -45,6 +45,18 @@ from ledfx_senders import DDPSender
 sender = DDPSender(300, destination=IPv4Address("192.0.2.10"))
 ```
 
+A unicast UDP sender connects its socket to its receiver, so `send` reports a
+receiver that is gone: `ConnectionRefusedError` when the receiver's port is
+closed, and `OSError` with `errno` `EHOSTUNREACH` or `ENETUNREACH` when its
+host or network cannot be reached. The OS reports each on a later send than the
+one that found the receiver gone, and once: the first send after the receiver
+is back succeeds. Windows reports a closed port as `WSAECONNRESET` on a
+receive, not a send, so the senders receive what is waiting before each send and
+raise it as `ConnectionRefusedError` too. Multicast E1.31 and broadcast
+Art-Net have no one receiver and report neither; unicast E1.31 sends its
+universes over the connected socket, and sync and discovery to their groups over
+a second, unconnected one.
+
 `E131Sender` has two constructors:
 
 - `E131Sender.unicast(layout, destination, *, source_name, port=5568, priority=100,

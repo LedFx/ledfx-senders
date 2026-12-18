@@ -2,7 +2,9 @@
 use crate::buffer::{Banks, NumericPolicy};
 use crate::destination::SocketDestination;
 use crate::sender::Transport;
-use crate::transport::{Datagram, DatagramTransport, MemoryTransport, SocketTransport};
+use crate::transport::{
+    Datagram, DatagramTransport, Destinations, MemoryTransport, SocketTransport, os_error,
+};
 use pyo3::{
     exceptions::{PyOSError, PyOverflowError, PyRuntimeError, PyValueError},
     prelude::*,
@@ -155,8 +157,12 @@ impl PacketEngine {
         }
         let transport = match mode {
             "socket" => Transport::Socket(
-                SocketTransport::new(backend == "batched", batch_size)
-                    .map_err(PyOSError::new_err)?,
+                SocketTransport::new(
+                    Destinations::Receiver(destination),
+                    backend == "batched",
+                    batch_size,
+                )
+                .map_err(os_error)?,
             ),
             "capture" | "discard" => Transport::Memory(MemoryTransport {
                 capture: mode == "capture",
@@ -199,7 +205,7 @@ impl PacketEngine {
             } else if e.kind() == io::ErrorKind::InvalidInput {
                 PyValueError::new_err(e.to_string())
             } else {
-                PyOSError::new_err(e)
+                os_error(e)
             }
         })
     }

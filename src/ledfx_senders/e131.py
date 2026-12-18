@@ -234,10 +234,22 @@ class E131Sender:
         )
 
     def send(self, frame: Frame) -> None:
+        """Send one frame, then a sync packet.
+
+        Raises ConnectionRefusedError when the receiver's port is closed, and
+        OSError with errno EHOSTUNREACH or ENETUNREACH when its host or network
+        cannot be reached. The OS reports these on a later send than the one that
+        found the receiver gone, and once each: a send after the receiver is back
+        succeeds. A multicast sender reports neither.
+        """
         now = self._clock()
         self._engine.send(normalize_frame(frame, self.layout.channel_count), now)
 
     def service(self, now: float | None = None) -> None:
+        """Send discovery, and refresh the last frame when it is due.
+
+        Raises the errors send() raises.
+        """
         self._engine.service(self._clock() if now is None else now)
 
     def close(self, blackout: bool = True) -> None:
