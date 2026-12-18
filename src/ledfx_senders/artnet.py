@@ -200,6 +200,14 @@ class ArtNetSender:
         return s
 
     def send(self, frame: Frame) -> None:
+        """Send one frame.
+
+        Raises ConnectionRefusedError when the receiver's port is closed, and
+        OSError with errno EHOSTUNREACH or ENETUNREACH when its host or network
+        cannot be reached. The OS reports these on a later send than the one that
+        found the receiver gone, and once each: a send after the receiver is back
+        succeeds. A broadcast sender reports neither.
+        """
         from ledfx_senders.original import original
 
         if isinstance(frame, np.ndarray):

@@ -123,6 +123,14 @@ class _PacketSender:
         return sender
 
     def send(self, frame: Frame) -> None:
+        """Send one frame.
+
+        Raises ConnectionRefusedError when the receiver's port is closed, and
+        OSError with errno EHOSTUNREACH or ENETUNREACH when its host or network
+        cannot be reached. The OS reports these on a later send than the one that
+        found the receiver gone, and once each: a send after the receiver is back
+        succeeds.
+        """
         self._engine.send(
             _normalize(frame, self.channel_count, self._protocol == "opc")
         )
@@ -139,6 +147,14 @@ class _StatefulSender:
     _protocol: ClassVar[str]
 
     def send(self, frame: Frame, now: float) -> None:
+        """Send one frame, unless it is suppressed as unchanged.
+
+        Raises ConnectionRefusedError when the receiver's port is closed, and
+        OSError with errno EHOSTUNREACH or ENETUNREACH when its host or network
+        cannot be reached. The OS reports these on a later send than the one that
+        found the receiver gone, and once each: a send after the receiver is back
+        succeeds.
+        """
         from ledfx_senders.original import original
 
         normalized, kind = original(frame, self.channel_count)
