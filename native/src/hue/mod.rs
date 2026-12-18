@@ -4,7 +4,7 @@ mod config;
 mod io;
 mod session;
 
-use crate::{buffer::NumericPolicy, encoders, test_gate};
+use crate::{buffer::NumericPolicy, destination::IpDestination, encoders, test_gate};
 use config::{Cancellation, HueConfig, HueError};
 use io::Client;
 use pyo3::{
@@ -123,7 +123,7 @@ impl Drop for CleanupOnExit<'_> {
 impl HueEngine {
     #[allow(clippy::too_many_arguments)]
     fn build(
-        destination: &str,
+        address: IpAddr,
         port: u16,
         identity: &[u8],
         key: &[u8],
@@ -134,9 +134,6 @@ impl HueEngine {
         send_timeout: f64,
         close_timeout: f64,
     ) -> Result<Self, HueError> {
-        let address: IpAddr = destination
-            .parse()
-            .map_err(|_| HueError::Configuration("numeric IP address required"))?;
         let connect_timeout = duration(connect_timeout)?;
         let send_timeout = duration(send_timeout)?;
         let close_timeout = duration(close_timeout)?;
@@ -309,7 +306,7 @@ impl HueEngine {
     #[new]
     #[allow(clippy::too_many_arguments)]
     fn new(
-        destination: &str,
+        destination: IpDestination,
         port: u16,
         identity: &[u8],
         key: &[u8],
@@ -320,8 +317,12 @@ impl HueEngine {
         send_timeout: f64,
         close_timeout: f64,
     ) -> PyResult<Self> {
+        let address = destination
+            .ip()
+            .ok_or(HueError::Configuration("numeric IP address required"))
+            .map_err(error)?;
         Self::build(
-            destination,
+            address,
             port,
             identity,
             key,
@@ -493,7 +494,7 @@ mod binding_tests {
     #[test]
     fn constructor_has_no_client_or_socket_and_rejects_overflowing_budget() {
         let engine = HueEngine::build(
-            "::1",
+            "::1".parse().unwrap(),
             2100,
             b"id\0opaque",
             &[0; 16],
@@ -520,7 +521,7 @@ mod binding_tests {
         };
         use rtc_shared::TransportProtocol;
         let engine = HueEngine::build(
-            "127.0.0.1",
+            "127.0.0.1".parse().unwrap(),
             2100,
             b"id\0opaque",
             &[42; 16],
@@ -645,7 +646,7 @@ mod binding_tests {
     #[test]
     fn close_publication_cannot_be_overwritten_by_handshake_completion() {
         let engine = HueEngine::build(
-            "127.0.0.1",
+            "127.0.0.1".parse().unwrap(),
             2100,
             b"id",
             &[0; 16],
@@ -673,7 +674,7 @@ mod binding_tests {
         use std::{sync::mpsc, thread};
         let engine = Arc::new(
             HueEngine::build(
-                "127.0.0.1",
+                "127.0.0.1".parse().unwrap(),
                 2100,
                 b"id",
                 &[0; 16],
@@ -712,7 +713,7 @@ mod binding_tests {
     #[test]
     fn expired_send_budget_fails_and_releases_unconnected_credentials() {
         let engine = HueEngine::build(
-            "127.0.0.1",
+            "127.0.0.1".parse().unwrap(),
             2100,
             b"id",
             &[0; 16],
@@ -737,7 +738,7 @@ mod binding_tests {
         use std::{sync::mpsc, thread};
         let engine = Arc::new(
             HueEngine::build(
-                "127.0.0.1",
+                "127.0.0.1".parse().unwrap(),
                 2100,
                 b"id",
                 &[0; 16],
@@ -777,7 +778,7 @@ mod binding_tests {
     #[test]
     fn expired_idle_close_retains_timeout_and_disposes_configuration() {
         let engine = HueEngine::build(
-            "127.0.0.1",
+            "127.0.0.1".parse().unwrap(),
             2100,
             b"id",
             &[0; 16],
@@ -799,7 +800,7 @@ mod binding_tests {
     #[test]
     fn owner_unwinding_publishes_terminal_cancellation_and_disposes() {
         let engine = HueEngine::build(
-            "127.0.0.1",
+            "127.0.0.1".parse().unwrap(),
             2100,
             b"id",
             &[0; 16],

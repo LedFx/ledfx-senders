@@ -1,5 +1,6 @@
 //! Stateful OSC and WLED realtime submission over the shared deadline transport.
 use crate::{
+    destination::SocketDestination,
     original::Original,
     osc,
     sender::Transport,
@@ -241,7 +242,7 @@ impl StatefulEngine {
     fn new(
         protocol: &str,
         pixels: usize,
-        destination: &str,
+        destination: SocketDestination,
         mode_name: &str,
         paths: Vec<Vec<u8>>,
         timeout: u8,
@@ -250,7 +251,7 @@ impl StatefulEngine {
         mode: &str,
         backend: &str,
         batch_size: usize,
-        override_destination: Option<&str>,
+        override_destination: Option<SocketDestination>,
     ) -> PyResult<Self> {
         if pixels == 0 || pixels > 1_000_000 || !interval.is_finite() || interval < 0.0 {
             return Err(PyValueError::new_err("invalid pixel count or interval"));
@@ -262,13 +263,9 @@ impl StatefulEngine {
             _ => Err("invalid protocol"),
         }
         .map_err(PyValueError::new_err)?;
-        let mut destination: SocketAddrV4 = destination
-            .parse()
-            .map_err(|_| PyValueError::new_err("invalid IPv4 destination"))?;
+        let mut destination = destination.ipv4("invalid IPv4 destination")?;
         if let Some(address) = override_destination {
-            destination = address
-                .parse()
-                .map_err(|_| PyValueError::new_err("invalid override"))?;
+            destination = address.ipv4("invalid override")?;
             if !destination.ip().is_loopback() {
                 return Err(PyValueError::new_err("override must be loopback"));
             }

@@ -1,5 +1,8 @@
 from collections.abc import Sequence
+from ipaddress import IPv4Address, IPv6Address
 from typing import TypeAlias
+
+from ledfx_senders._destination import SocketDestination
 
 Span: TypeAlias = tuple[int, int, int, int]
 
@@ -26,7 +29,7 @@ class Engine:
         templates: Sequence[bytes],
         spans: Sequence[Span],
         count: int,
-        destinations: Sequence[str],
+        destinations: Sequence[SocketDestination],
         sync: bytes,
         discovery: Sequence[bytes],
     ) -> None: ...
@@ -35,13 +38,13 @@ class Engine:
         templates: Sequence[bytes],
         spans: Sequence[Span],
         count: int,
-        destinations: Sequence[str],
+        destinations: Sequence[SocketDestination],
         sync: bytes,
         discovery: Sequence[bytes],
         mode: str,
         backend: str = "batched",
         batch_size: int = 64,
-        override_destination: str | None = None,
+        override_destination: SocketDestination | None = None,
     ) -> Engine: ...
     def _test_hold_lock(self, gate: _TestLockGate) -> None: ...
     def _test_loopback_multicast(self) -> None: ...
@@ -61,12 +64,12 @@ class PacketEngine:
         self,
         protocol: str,
         count: int,
-        destination: str,
+        destination: SocketDestination,
         identifier: int,
         mode: str = "socket",
         backend: str = "batched",
         batch_size: int = 64,
-        override_destination: str | None = None,
+        override_destination: SocketDestination | None = None,
     ) -> None: ...
     def _test_hold_lock(self, gate: _TestLockGate) -> None: ...
     def send(self, frame: object) -> None: ...
@@ -83,7 +86,7 @@ class StatefulEngine:
         self,
         protocol: str,
         pixels: int,
-        destination: str,
+        destination: SocketDestination,
         mode_name: str,
         paths: list[bytes],
         timeout: int,
@@ -92,7 +95,7 @@ class StatefulEngine:
         mode: str = "socket",
         backend: str = "batched",
         batch_size: int = 64,
-        override_destination: str | None = None,
+        override_destination: SocketDestination | None = None,
     ) -> None: ...
     def send(self, frame: object, kind: int, now: float) -> None: ...
     def close(self) -> None: ...
@@ -109,7 +112,7 @@ class ArtNetEngine:
     def __init__(
         self,
         pixels: int,
-        destination: str,
+        destination: SocketDestination,
         universe: int,
         packet_size: int,
         even_packet_size: bool,
@@ -123,7 +126,7 @@ class ArtNetEngine:
         mode: str = "socket",
         backend: str = "batched",
         batch_size: int = 64,
-        override_destination: str | None = None,
+        override_destination: SocketDestination | None = None,
     ) -> None: ...
     def send(self, frame: object, kind: int) -> None: ...
     def close(self, blackout: bool = True) -> None: ...
@@ -155,7 +158,11 @@ def encode_nanoleaf_anim_data(
 class NanoleafEngine:
     def transport_info(self) -> tuple[str, int, int, int]: ...
     def __init__(
-        self, destination: str, version: int, ids: tuple[int, ...], mode: str = "socket"
+        self,
+        destination: SocketDestination,
+        version: int,
+        ids: tuple[int, ...],
+        mode: str = "socket",
     ) -> None: ...
     def send(self, frame: object) -> None: ...
     def close(self) -> None: ...
@@ -173,7 +180,7 @@ class RGBGather:
 class HueEngine:
     def __init__(
         self,
-        destination: str,
+        destination: str | IPv4Address | IPv6Address,
         port: int,
         identity: bytes,
         key: bytes,

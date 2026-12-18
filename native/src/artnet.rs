@@ -1,5 +1,6 @@
 //! Cached logical ArtDmx layout; wire padding never changes the logical stride.
 use crate::{
+    destination::SocketDestination,
     original::Original,
     sender::Transport,
     transport::{Datagram, DatagramTransport, MemoryTransport, SocketTransport},
@@ -336,7 +337,7 @@ impl ArtNetEngine {
     #[allow(clippy::too_many_arguments)]
     fn new(
         pixels: usize,
-        destination: &str,
+        destination: SocketDestination,
         universe: usize,
         packet_size: usize,
         even_packet_size: bool,
@@ -350,7 +351,7 @@ impl ArtNetEngine {
         mode: &str,
         backend: &str,
         batch_size: usize,
-        override_destination: Option<&str>,
+        override_destination: Option<SocketDestination>,
     ) -> PyResult<Self> {
         let layout = Layout::new(
             pixels,
@@ -365,13 +366,9 @@ impl ArtNetEngine {
             white_mode,
         )
         .map_err(PyValueError::new_err)?;
-        let mut destination: SocketAddrV4 = destination
-            .parse()
-            .map_err(|_| PyValueError::new_err("invalid IPv4 destination"))?;
+        let mut destination = destination.ipv4("invalid IPv4 destination")?;
         if let Some(address) = override_destination {
-            destination = address
-                .parse()
-                .map_err(|_| PyValueError::new_err("invalid override"))?;
+            destination = address.ipv4("invalid override")?;
             if !destination.ip().is_loopback() {
                 return Err(PyValueError::new_err("override must be loopback"));
             }
