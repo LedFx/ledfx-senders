@@ -1,6 +1,8 @@
 //! Protocol-independent, deadline-bounded UDP transport.
+use pyo3::{PyErr, exceptions::PyOSError};
+use std::cell::Cell;
 use std::io;
-use std::net::{SocketAddrV4, UdpSocket};
+use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
 use std::time::Instant;
 
 pub struct Datagram<'a> {
@@ -8,9 +10,110 @@ pub struct Datagram<'a> {
     pub destination: SocketAddrV4,
 }
 pub trait DatagramTransport: Send {
-    /// Errors accept zero; a failure after progress returns the accepted prefix.
+    /// Errors accept zero; a failure after progress returns the accepted prefix,
+    /// except an unreachable receiver, which is always reported.
     fn send_batch(&mut self, packets: &[Datagram<'_>], deadline: Instant) -> io::Result<usize>;
     fn close(&mut self);
+}
+
+/// Where a socket transport's datagrams go, which decides the sockets it opens.
+pub enum Destinations {
+    /// Multicast groups or a broadcast: one unconnected socket. No one receiver
+    /// answers, so there is nothing to report.
+    Groups,
+    /// One unicast receiver: a socket connected to it, so the OS reports a
+    /// receiver that is gone (ECONNREFUSED, EHOSTUNREACH) on a later send.
+    Receiver(SocketAddrV4),
+    /// One unicast receiver, and multicast groups besides: E1.31 unicast sends
+    /// its universes to the receiver but sync and discovery to their groups.
+    ReceiverAndGroups(SocketAddrV4),
+}
+
+/// A socket for the one unicast receiver. It connects on its first send, and
+/// again on the next send after a connect fails, so a receiver with no route
+/// yet fails each send, as an unconnected socket did, not the constructor.
+struct ReceiverSocket {
+    socket: UdpSocket,
+    address: SocketAddrV4,
+    connected: Cell<bool>,
+}
+impl ReceiverSocket {
+    fn connected(&self) -> io::Result<&UdpSocket> {
+        if !self.connected.get() {
+            self.socket.connect(self.address)?;
+            self.connected.set(true);
+        }
+        Ok(&self.socket)
+    }
+}
+
+/// The socket a run of datagrams goes out on.
+#[derive(Clone, Copy)]
+enum Route<'a> {
+    /// Connected to the receiver: send without an address.
+    Receiver(&'a UdpSocket),
+    /// Unconnected: send to each datagram's own address.
+    Groups(&'a UdpSocket),
+}
+impl<'a> Route<'a> {
+    fn socket(self) -> &'a UdpSocket {
+        match self {
+            Self::Receiver(socket) | Self::Groups(socket) => socket,
+        }
+    }
+}
+
+/// The OS's report that the receiver is gone. It must reach the caller even
+/// after part of a batch went out: the OS reports it once, and an accepted
+/// prefix would hide it.
+fn unreachable(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::ConnectionRefused
+            | io::ErrorKind::HostUnreachable
+            | io::ErrorKind::NetworkUnreachable
+    )
+}
+
+/// Windows reports a receiver's ICMP port-unreachable on a connected UDP socket
+/// as WSAECONNRESET, where Linux and macOS report ECONNREFUSED. Report both as
+/// refused: on UDP a reset can mean nothing else.
+fn refused_not_reset(error: io::Error) -> io::Error {
+    #[cfg(windows)]
+    {
+        const WSAECONNRESET: i32 = 10054;
+        const WSAECONNREFUSED: i32 = 10061;
+        if error.raw_os_error() == Some(WSAECONNRESET) {
+            return io::Error::from_raw_os_error(WSAECONNREFUSED);
+        }
+    }
+    error
+}
+
+/// A transport error as Python's `OSError`. An error from the OS keeps its
+/// number, so Python raises the matching subclass (`ConnectionRefusedError`
+/// for ECONNREFUSED) with `errno` set. An error of the transport's own, such
+/// as a missed deadline, stays a plain `OSError` with its message.
+pub fn os_error(error: io::Error) -> PyErr {
+    match error.raw_os_error() {
+        Some(code) => {
+            // Python adds the number itself: "[Errno 111] Connection refused".
+            let message = error.to_string();
+            let description = message
+                .strip_suffix(&format!(" (os error {code})"))
+                .unwrap_or(&message)
+                .to_owned();
+            PyOSError::new_err((code, description))
+        }
+        None => PyOSError::new_err(error),
+    }
+}
+
+fn open_socket() -> io::Result<UdpSocket> {
+    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
+    socket.set_nonblocking(true)?;
+    socket.set_multicast_ttl_v4(1)?;
+    Ok(socket)
 }
 
 #[cfg(target_os = "linux")]
@@ -26,7 +129,8 @@ struct BatchStorage {
 unsafe impl Send for BatchStorage {}
 
 pub struct SocketTransport {
-    socket: Option<UdpSocket>,
+    receiver: Option<ReceiverSocket>,
+    groups: Option<UdpSocket>,
     pub batched: bool,
     pub batch_size: usize,
     pub syscalls: std::cell::Cell<u64>,
@@ -35,41 +139,62 @@ pub struct SocketTransport {
     storage: std::cell::RefCell<BatchStorage>,
 }
 impl SocketTransport {
+    /// Every socket the transport holds, or an error once it is closed.
+    fn sockets(&self) -> io::Result<impl Iterator<Item = &UdpSocket>> {
+        if self.closed() {
+            return Err(io::Error::new(io::ErrorKind::NotConnected, "socket closed"));
+        }
+        Ok(self
+            .receiver
+            .iter()
+            .map(|receiver| &receiver.socket)
+            .chain(self.groups.as_ref()))
+    }
+
     pub fn set_broadcast(&self, enabled: bool) -> io::Result<()> {
-        self.socket
-            .as_ref()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "socket closed"))?
-            .set_broadcast(enabled)
+        self.sockets()?
+            .try_for_each(|socket| socket.set_broadcast(enabled))
     }
     pub fn broadcast(&self) -> io::Result<bool> {
-        self.socket
-            .as_ref()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "socket closed"))?
-            .broadcast()
+        // set_broadcast sets every socket alike, so any one answers.
+        match self.sockets()?.next() {
+            Some(socket) => socket.broadcast(),
+            None => Ok(false),
+        }
     }
 
     /// Test seam: all multicast uses the loopback interface, never the LAN.
     pub fn loopback_multicast(&self) -> io::Result<()> {
-        let socket = self
-            .socket
-            .as_ref()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "socket closed"))?;
-        socket2::SockRef::from(socket).set_multicast_if_v4(&std::net::Ipv4Addr::LOCALHOST)?;
-        socket.set_multicast_loop_v4(true)
+        self.sockets()?.try_for_each(|socket| {
+            socket2::SockRef::from(socket).set_multicast_if_v4(&Ipv4Addr::LOCALHOST)?;
+            socket.set_multicast_loop_v4(true)
+        })
     }
 
-    pub fn new(batched: bool, batch_size: usize) -> io::Result<Self> {
+    pub fn new(destinations: Destinations, batched: bool, batch_size: usize) -> io::Result<Self> {
         if batch_size == 0 || batch_size > 1024 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "invalid batch size",
             ));
         }
-        let socket = UdpSocket::bind((std::net::Ipv4Addr::UNSPECIFIED, 0))?;
-        socket.set_nonblocking(true)?;
-        socket.set_multicast_ttl_v4(1)?;
+        let receiver = |address| -> io::Result<ReceiverSocket> {
+            Ok(ReceiverSocket {
+                socket: open_socket()?,
+                address,
+                connected: Cell::new(false),
+            })
+        };
+        let (receiver, groups) = match destinations {
+            Destinations::Groups => (None, Some(open_socket()?)),
+            Destinations::Receiver(address) => (Some(receiver(address)?), None),
+            Destinations::ReceiverAndGroups(address) => {
+                (Some(receiver(address)?), Some(open_socket()?))
+            }
+        };
         Ok(Self {
-            socket: Some(socket),
+            receiver,
+            groups,
             batched,
             batch_size,
             syscalls: std::cell::Cell::new(0),
@@ -90,7 +215,28 @@ impl SocketTransport {
             }),
         })
     }
-    fn wait(&self, deadline: Instant) -> io::Result<()> {
+    fn closed(&self) -> bool {
+        self.receiver.is_none() && self.groups.is_none()
+    }
+    fn to_receiver(&self, destination: SocketAddrV4) -> bool {
+        self.receiver
+            .as_ref()
+            .is_some_and(|receiver| receiver.address == destination)
+    }
+    fn route(&self, destination: SocketAddrV4) -> io::Result<Route<'_>> {
+        match (&self.receiver, &self.groups) {
+            (Some(receiver), _) if receiver.address == destination => {
+                Ok(Route::Receiver(receiver.connected()?))
+            }
+            (_, Some(groups)) => Ok(Route::Groups(groups)),
+            (None, None) => Err(io::Error::new(io::ErrorKind::NotConnected, "closed socket")),
+            (Some(_), None) => Err(io::Error::new(
+                io::ErrorKind::AddrNotAvailable,
+                "no socket for this destination",
+            )),
+        }
+    }
+    fn wait(&self, socket: &UdpSocket, deadline: Instant) -> io::Result<()> {
         self.readiness_waits.set(self.readiness_waits.get() + 1);
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
@@ -100,7 +246,7 @@ impl SocketTransport {
         {
             use std::os::fd::AsRawFd;
             let mut fd = libc::pollfd {
-                fd: self.socket.as_ref().unwrap().as_raw_fd(),
+                fd: socket.as_raw_fd(),
                 events: libc::POLLOUT,
                 revents: 0,
             };
@@ -115,11 +261,14 @@ impl SocketTransport {
             }
         }
         #[cfg(not(unix))]
-        std::thread::sleep(remaining.min(std::time::Duration::from_millis(1)));
+        {
+            let _ = socket;
+            std::thread::sleep(remaining.min(std::time::Duration::from_millis(1)));
+        }
         Ok(())
     }
     #[cfg(target_os = "linux")]
-    fn linux_batch(&self, packets: &[Datagram<'_>]) -> io::Result<usize> {
+    fn linux_batch(&self, route: Route<'_>, packets: &[Datagram<'_>]) -> io::Result<usize> {
         use std::os::fd::AsRawFd;
         let mut storage = self.storage.borrow_mut();
         let BatchStorage {
@@ -142,8 +291,11 @@ impl SocketTransport {
             };
             // SAFETY: null optional pointers and zero scalar fields are valid.
             headers[i] = unsafe { std::mem::zeroed() };
-            headers[i].msg_hdr.msg_name = &mut addresses[i] as *mut _ as *mut _;
-            headers[i].msg_hdr.msg_namelen = std::mem::size_of::<libc::sockaddr_in>() as _;
+            // A connected socket sends to its peer: it takes no address.
+            if let Route::Groups(_) = route {
+                headers[i].msg_hdr.msg_name = &mut addresses[i] as *mut _ as *mut _;
+                headers[i].msg_hdr.msg_namelen = std::mem::size_of::<libc::sockaddr_in>() as _;
+            }
             headers[i].msg_hdr.msg_iov = &mut iovecs[i];
             headers[i].msg_hdr.msg_iovlen = 1;
         }
@@ -151,7 +303,7 @@ impl SocketTransport {
         // through this synchronous call; kernel only reads borrowed payload bytes.
         let result = unsafe {
             libc::sendmmsg(
-                self.socket.as_ref().unwrap().as_raw_fd(),
+                route.socket().as_raw_fd(),
                 headers.as_mut_ptr(),
                 packets.len() as _,
                 libc::MSG_DONTWAIT,
@@ -190,9 +342,12 @@ impl SocketTransport {
 }
 impl DatagramTransport for SocketTransport {
     fn send_batch(&mut self, packets: &[Datagram<'_>], deadline: Instant) -> io::Result<usize> {
-        if self.socket.is_none() {
+        if self.closed() {
             return Err(io::Error::new(io::ErrorKind::NotConnected, "closed socket"));
         }
+        // The socket the last submission used, for the readiness wait after it
+        // would block.
+        let last_socket = Cell::new(None::<&UdpSocket>);
         drive_batch(
             packets.len(),
             self.batch_size,
@@ -200,27 +355,41 @@ impl DatagramTransport for SocketTransport {
             Instant::now,
             |offset, end| {
                 self.syscalls.set(self.syscalls.get() + 1);
+                // One submission goes out one socket: stop the run where the
+                // datagrams switch between the receiver and the groups.
+                let first = packets[offset].destination;
+                let route = self.route(first)?;
+                last_socket.set(Some(route.socket()));
+                let run = packets[offset..end]
+                    .iter()
+                    .take_while(|p| self.to_receiver(p.destination) == self.to_receiver(first))
+                    .count();
                 #[cfg(target_os = "linux")]
                 if self.batched {
-                    return self.linux_batch(&packets[offset..end]);
+                    return self
+                        .linux_batch(route, &packets[offset..offset + run])
+                        .map_err(refused_not_reset);
                 }
                 #[cfg(not(target_os = "linux"))]
-                let _ = end;
+                let _ = run;
                 let p = &packets[offset];
-                complete_datagram(
-                    self.socket
-                        .as_ref()
-                        .unwrap()
-                        .send_to(p.bytes, p.destination)?,
-                    p.bytes.len(),
-                )
+                let written = match route {
+                    Route::Receiver(socket) => socket.send(p.bytes),
+                    Route::Groups(socket) => socket.send_to(p.bytes, p.destination),
+                }
+                .map_err(refused_not_reset)?;
+                complete_datagram(written, p.bytes.len())
             },
-            |deadline| self.wait(deadline),
+            |deadline| match last_socket.get() {
+                Some(socket) => self.wait(socket, deadline),
+                None => Err(io::Error::new(io::ErrorKind::NotConnected, "closed socket")),
+            },
         )
     }
 
     fn close(&mut self) {
-        self.socket.take();
+        self.receiver.take();
+        self.groups.take();
     }
 }
 
@@ -289,7 +458,13 @@ fn drive_batch(
                     ))
                 };
             }
-            Err(e) => return if accepted > 0 { Ok(accepted) } else { Err(e) },
+            Err(e) => {
+                return if accepted > 0 && !unreachable(&e) {
+                    Ok(accepted)
+                } else {
+                    Err(e)
+                };
+            }
         }
     }
     Ok(accepted)

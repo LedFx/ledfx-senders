@@ -3,10 +3,12 @@ use crate::{
     buffer::{Banks, NumericPolicy},
     destination::SocketDestination,
     sender::Transport,
-    transport::{Datagram, DatagramTransport, MemoryTransport, SocketTransport},
+    transport::{
+        Datagram, DatagramTransport, Destinations, MemoryTransport, SocketTransport, os_error,
+    },
 };
 use pyo3::{
-    exceptions::{PyOSError, PyRuntimeError, PyValueError},
+    exceptions::{PyRuntimeError, PyValueError},
     prelude::*,
     sync::MutexExt,
     types::{PyBytes, PyMemoryView},
@@ -118,9 +120,10 @@ impl NanoleafEngine {
             return Err(PyValueError::new_err("invalid port"));
         }
         let transport = match mode {
-            "socket" => {
-                Transport::Socket(SocketTransport::new(false, 1).map_err(PyOSError::new_err)?)
-            }
+            "socket" => Transport::Socket(
+                SocketTransport::new(Destinations::Receiver(destination), false, 1)
+                    .map_err(os_error)?,
+            ),
             "capture" | "discard" => Transport::Memory(MemoryTransport {
                 capture: mode == "capture",
                 packets: Vec::new(),
@@ -156,7 +159,7 @@ impl NanoleafEngine {
             if e.kind() == io::ErrorKind::InvalidInput {
                 PyValueError::new_err(e.to_string())
             } else {
-                PyOSError::new_err(e)
+                os_error(e)
             }
         })
     }

@@ -35,6 +35,26 @@ fn accepted_prefixes_and_no_duplicate_retry() {
     }
 }
 #[test]
+fn unreachable_receiver_is_reported_after_progress() {
+    for kind in [
+        io::ErrorKind::ConnectionRefused,
+        io::ErrorKind::HostUnreachable,
+        io::ErrorKind::NetworkUnreachable,
+    ] {
+        let mut steps = VecDeque::from([Ok(1), Err(io::Error::from(kind))]);
+        let now = Instant::now();
+        let result = drive_batch(
+            4,
+            64,
+            now + Duration::from_secs(1),
+            || now,
+            |_, _| steps.pop_front().unwrap(),
+            |_| Ok(()),
+        );
+        assert_eq!(result.unwrap_err().kind(), kind);
+    }
+}
+#[test]
 fn interrupted_would_block_and_readiness_deadline() {
     let now = Instant::now();
     let time = Cell::new(now);
@@ -85,7 +105,7 @@ fn impossible_short_udp_write_is_rejected() {
 
 #[test]
 fn real_socket_backends_preserve_batch_payloads() {
-    for batched in [false, true] {
+    for (batched, connected) in [(false, false), (false, true), (true, false), (true, true)] {
         let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
         // This test drains only after the full burst. Account for kernel skb
         // overhead as well as payload bytes by requesting additional headroom.
@@ -107,7 +127,12 @@ fn real_socket_backends_preserve_batch_payloads() {
                 destination,
             })
             .collect();
-        let mut transport = SocketTransport::new(batched, 64).unwrap();
+        let destinations = if connected {
+            Destinations::Receiver(destination)
+        } else {
+            Destinations::Groups
+        };
+        let mut transport = SocketTransport::new(destinations, batched, 64).unwrap();
         let allocations = crate::buffer::test_allocation_count();
         assert_eq!(
             transport
@@ -200,6 +225,85 @@ fn interrupted_readiness_retries_until_success_or_absolute_deadline() {
             assert_eq!(result.unwrap_err().kind(), io::ErrorKind::TimedOut);
         } else {
             assert_eq!(result.unwrap(), prefix);
+        }
+    }
+}
+
+fn ipv4(address: std::net::SocketAddr) -> SocketAddrV4 {
+    match address {
+        std::net::SocketAddr::V4(address) => address,
+        std::net::SocketAddr::V6(_) => unreachable!(),
+    }
+}
+
+/// Sends until the OS reports the closed port: the ICMP port-unreachable that
+/// answers one send is reported by a later one.
+fn refused(transport: &mut SocketTransport, packets: &[Datagram<'_>]) -> io::Error {
+    for _ in 0..200 {
+        match transport.send_batch(packets, Instant::now() + Duration::from_secs(1)) {
+            Ok(_) => std::thread::sleep(Duration::from_millis(10)),
+            Err(error) => return error,
+        }
+    }
+    panic!("a closed receiver was never reported");
+}
+
+#[test]
+fn closed_receiver_is_refused_and_a_receiver_bound_again_receives() {
+    for batched in [false, true] {
+        let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let destination = ipv4(receiver.local_addr().unwrap());
+        let mut transport =
+            SocketTransport::new(Destinations::Receiver(destination), batched, 64).unwrap();
+        let frame: Vec<_> = (0..3u8)
+            .map(|i| Datagram {
+                bytes: &[1, 2, 3][..=i as usize],
+                destination,
+            })
+            .collect();
+        let deadline = || Instant::now() + Duration::from_secs(1);
+        assert_eq!(transport.send_batch(&frame, deadline()).unwrap(), 3);
+        drop(receiver);
+
+        let error = refused(&mut transport, &frame);
+        assert_eq!(error.kind(), io::ErrorKind::ConnectionRefused, "{error}");
+        #[cfg(unix)]
+        assert_eq!(error.raw_os_error(), Some(libc::ECONNREFUSED));
+
+        // The report does not stick: a receiver bound again on the same port
+        // receives the next send.
+        let receiver = UdpSocket::bind(destination).unwrap();
+        receiver
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        assert_eq!(transport.send_batch(&frame, deadline()).unwrap(), 3);
+        for expected in [&[1][..], &[1, 2], &[1, 2, 3]] {
+            let mut bytes = [0; 8];
+            let n = receiver.recv(&mut bytes).unwrap();
+            assert_eq!(&bytes[..n], expected);
+        }
+    }
+}
+
+#[test]
+fn groups_socket_never_reports_a_closed_port() {
+    for batched in [false, true] {
+        let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let destination = ipv4(receiver.local_addr().unwrap());
+        drop(receiver);
+        let mut transport = SocketTransport::new(Destinations::Groups, batched, 64).unwrap();
+        let packet = [Datagram {
+            bytes: b"frame",
+            destination,
+        }];
+        for _ in 0..20 {
+            assert_eq!(
+                transport
+                    .send_batch(&packet, Instant::now() + Duration::from_secs(1))
+                    .unwrap(),
+                1
+            );
+            std::thread::sleep(Duration::from_millis(5));
         }
     }
 }
