@@ -1,6 +1,7 @@
 //! Nanoleaf's single-datagram UDP output. REST/HTTP session control stays outside.
 use crate::{
     buffer::{Banks, NumericPolicy},
+    destination::SocketDestination,
     sender::Transport,
     transport::{Datagram, DatagramTransport, MemoryTransport, SocketTransport},
 };
@@ -105,11 +106,14 @@ pub struct NanoleafEngine {
 impl NanoleafEngine {
     #[new]
     #[pyo3(signature=(destination, version, ids, mode="socket"))]
-    fn new(destination: &str, version: u8, ids: Vec<u16>, mode: &str) -> PyResult<Self> {
+    fn new(
+        destination: SocketDestination,
+        version: u8,
+        ids: Vec<u16>,
+        mode: &str,
+    ) -> PyResult<Self> {
         let banks = banks(version, &ids).map_err(PyValueError::new_err)?;
-        let destination: SocketAddrV4 = destination
-            .parse()
-            .map_err(|_| PyValueError::new_err("invalid IPv4 destination"))?;
+        let destination = destination.ipv4("invalid IPv4 destination")?;
         if destination.port() == 0 {
             return Err(PyValueError::new_err("invalid port"));
         }

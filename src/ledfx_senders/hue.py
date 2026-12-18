@@ -1,7 +1,7 @@
 """Owned synchronous HueStream DTLS sender with explicit caller-driven service."""
 
-import ipaddress
 import math
+from ipaddress import IPv4Address, IPv6Address, ip_address
 from uuid import UUID
 
 from ledfx_senders import _native
@@ -11,12 +11,16 @@ from ledfx_senders.frames import Frame
 
 
 class HueSender:
-    """A numeric-address DTLS session; construction performs no network I/O."""
+    """A numeric-address DTLS session; construction performs no network I/O.
+
+    destination is a numeric IP string or an IPv4Address or IPv6Address; both
+    families work. Host names are refused: no DNS lookup happens here.
+    """
 
     def __init__(
         self,
         *,
-        destination: str,
+        destination: str | IPv4Address | IPv6Address,
         psk_identity: bytes,
         client_key: bytes,
         entertainment_id: str,
@@ -27,9 +31,15 @@ class HueSender:
         send_timeout: float = 0.2,
         close_timeout: float = 0.2,
     ) -> None:
-        if not isinstance(destination, str):
-            raise TypeError("destination must be a numeric IP address")
-        address = ipaddress.ip_address(destination)
+        if isinstance(destination, str):
+            address: str | IPv4Address | IPv6Address = str(ip_address(destination))
+        elif isinstance(destination, (IPv4Address, IPv6Address)):
+            address = destination
+        else:
+            raise TypeError(
+                "destination must be a numeric IP address string, IPv4Address"
+                " or IPv6Address"
+            )
         _integer(port, "port", 1, 65535)
         _integer(sequence, "sequence", 0, 255)
         for secret in (psk_identity, client_key):
@@ -60,7 +70,7 @@ class HueSender:
                 raise ValueError("timeout must be finite and positive")
         self._count = len(channel_ids)
         self._engine = _native.HueEngine(
-            str(address),
+            address,
             port,
             psk_identity,
             client_key,

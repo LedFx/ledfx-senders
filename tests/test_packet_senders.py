@@ -3,6 +3,7 @@
 import socket
 import struct
 import warnings
+from ipaddress import IPv4Address
 from typing import TypeAlias
 
 import numpy as np
@@ -138,12 +139,15 @@ def test_late_invalid_atomicity(cls: type[Sender], value: float, dtype: str) -> 
 
 
 @pytest.mark.parametrize("cls,count", [(DDPSender, 6), (OPCSender, 2)])
-def test_bytes_close_and_loopback(cls: type[Sender], count: int) -> None:
+@pytest.mark.parametrize("destination", ["127.0.0.1", IPv4Address("127.0.0.1")])
+def test_bytes_close_and_loopback(
+    cls: type[Sender], count: int, destination: str | IPv4Address
+) -> None:
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as receiver:
         receiver.bind(("127.0.0.1", 0))
         receiver.settimeout(1)
         port = int(receiver.getsockname()[1])
-        sender = cls(count, destination="127.0.0.1", port=port)
+        sender = cls(count, destination=destination, port=port)
         sender.send(b"abcdef")
         packet, address = receiver.recvfrom(65535)
         assert packet.endswith(b"abcdef") and address[1] != receiver.getsockname()[1]
@@ -283,18 +287,22 @@ assert [p[-3] for p,_ in sender._engine.captures()] == ([4,1] if sys.argv[2] == 
 
 @pytest.mark.parametrize("cls", [DDPSender, OPCSender])
 @pytest.mark.parametrize("backend", ["portable", "batched"])
+@pytest.mark.parametrize("typed", [False, True], ids=["str", "typed"])
 def test_routed_loopback_preserves_packet_boundaries(
-    cls: type[Sender], backend: str
+    cls: type[Sender], backend: str, typed: bool
 ) -> None:
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as receiver:
         receiver.bind(("127.0.0.1", 0))
         receiver.settimeout(1)
+        port = int(receiver.getsockname()[1])
         sender = cls._test_sender(
             1443 if cls is DDPSender else 480,
-            destination="192.0.2.1",
+            destination=IPv4Address("192.0.2.1") if typed else "192.0.2.1",
             mode="socket",
             backend=backend,
-            override_destination=f"127.0.0.1:{receiver.getsockname()[1]}",
+            override_destination=(
+                (IPv4Address("127.0.0.1"), port) if typed else f"127.0.0.1:{port}"
+            ),
         )
         sender.send(bytes([42]) * sender.channel_count)
         packets = [
@@ -338,13 +346,16 @@ def test_invalid_configuration(cls: type[Sender], count: int) -> None:
 
 def test_protocol_numeric_policies_are_distinct() -> None:
     from ledfx_senders import E131Sender
-    from ledfx_senders.e131 import ChannelLayout
+    from ledfx_senders.e131 import ChannelLayout, E131Destinations
 
     frame = np.array([[-1.0, 256.0, 300.0]])
     ddp = capture(DDPSender, 3)
     opc = capture(OPCSender, 1)
     strict = E131Sender._test_sender(
-        ChannelLayout(3), destination="127.0.0.1", source_name="policy", mode="capture"
+        ChannelLayout(3),
+        E131Destinations.unicast("127.0.0.1"),
+        source_name="policy",
+        mode="capture",
     )
     ddp.send(frame)
     opc.send(frame)

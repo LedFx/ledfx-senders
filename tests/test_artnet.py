@@ -1,6 +1,7 @@
 """ArtDmx layout and numeric receipts, decoded without production helpers."""
 
 import struct
+from ipaddress import IPv4Address
 
 import numpy as np
 import pytest
@@ -24,9 +25,10 @@ def sender(
     white_mode: str = "None",
     broadcast: bool = False,
     mode: str = "capture",
+    destination: str | IPv4Address = "127.0.0.1",
 ) -> ArtNetSender:
     return ArtNetSender._test_sender(
-        destination="127.0.0.1",
+        destination=destination,
         port=port,
         universe=universe,
         packet_size=packet_size,
@@ -276,8 +278,9 @@ def test_bool_modes_and_integer_overflow() -> None:
 
 
 @pytest.mark.parametrize("broadcast", [False, True])
+@pytest.mark.parametrize("destination", ["127.0.0.1", IPv4Address("127.0.0.1")])
 def test_owned_loopback_broadcast_option_and_no_traffic_after_close(
-    broadcast: bool,
+    broadcast: bool, destination: str | IPv4Address
 ) -> None:
     import socket
 
@@ -285,7 +288,11 @@ def test_owned_loopback_broadcast_option_and_no_traffic_after_close(
         receiver.bind(("127.0.0.1", 0))
         receiver.settimeout(1)
         s = sender(
-            1, port=receiver.getsockname()[1], broadcast=broadcast, mode="socket"
+            1,
+            port=receiver.getsockname()[1],
+            broadcast=broadcast,
+            mode="socket",
+            destination=destination,
         )
         assert s._engine._test_broadcast() == broadcast
         s.send(b"abc")

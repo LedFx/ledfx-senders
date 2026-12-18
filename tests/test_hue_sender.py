@@ -2,6 +2,7 @@
 
 import subprocess
 from collections.abc import Iterator
+from ipaddress import IPv6Address
 from threading import Thread
 from typing import TYPE_CHECKING
 
@@ -635,7 +636,10 @@ def test_close_cancellation_after_successful_finish_disposes_owner_resources(
 
 @pytest.mark.hue_oracle
 @pytest.mark.parametrize("sequence", [0, 255])
-def test_ipv6_authenticated_literal_frames(sequence: int) -> None:
+@pytest.mark.parametrize("destination", ["::1", IPv6Address("::1")])
+def test_ipv6_authenticated_literal_frames(
+    sequence: int, destination: str | IPv6Address
+) -> None:
     import socket
 
     from ledfx_senders.hue import HueSender
@@ -647,7 +651,7 @@ def test_ipv6_authenticated_literal_frames(sequence: int) -> None:
         pytest.skip(f"IPv6 loopback unavailable: {exc}")
     with StrictOracle(oracle_executable(), IDENTITY, KEY, ipv6=True) as peer:
         sender = HueSender(
-            destination="::1",
+            destination=destination,
             port=peer.port,
             psk_identity=IDENTITY,
             client_key=KEY,

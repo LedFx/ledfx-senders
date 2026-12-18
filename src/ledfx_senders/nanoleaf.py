@@ -1,9 +1,10 @@
 """Owned Nanoleaf UDP session, with immutable panel layout."""
 
-import socket
+from ipaddress import IPv4Address, IPv6Address
 from typing import Self
 
 from ledfx_senders import _native
+from ledfx_senders._destination import socket_destination
 from ledfx_senders._validation import _integer
 from ledfx_senders.encoders import _nanoleaf_frame, _nanoleaf_layout
 from ledfx_senders.frames import Frame
@@ -18,13 +19,18 @@ class NanoleafSender:
     """
 
     def __init__(
-        self, *, destination: str, port: int, version: int, panel_ids: tuple[int, ...]
+        self,
+        *,
+        destination: str | IPv4Address | IPv6Address,
+        port: int,
+        version: int,
+        panel_ids: tuple[int, ...],
     ) -> None:
         self._setup(destination, port, version, panel_ids, "socket")
 
     def _setup(
         self,
-        destination: str,
+        destination: str | IPv4Address | IPv6Address,
         port: int,
         version: int,
         panel_ids: tuple[int, ...],
@@ -34,16 +40,15 @@ class NanoleafSender:
         _integer(port, "port", 1, 65535)
         _nanoleaf_layout(version, panel_ids)
         self._count = len(panel_ids)
-        address = socket.gethostbyname(destination)
         self._engine = _native.NanoleafEngine(
-            f"{address}:{port}", version, panel_ids, mode
+            socket_destination(destination, port), version, panel_ids, mode
         )
 
     @classmethod
     def _test_sender(
         cls,
         *,
-        destination: str,
+        destination: str | IPv4Address | IPv6Address,
         port: int,
         version: int,
         panel_ids: tuple[int, ...],

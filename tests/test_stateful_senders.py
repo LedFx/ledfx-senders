@@ -1,6 +1,7 @@
 """Literal OSC/realtime wire and original numeric state contracts."""
 
 import struct
+from ipaddress import IPv4Address
 from typing import cast
 
 import numpy as np
@@ -361,13 +362,17 @@ assert events==['export','release'],events
 
 @pytest.mark.parametrize("protocol", ["osc", "realtime"])
 @pytest.mark.parametrize("backend", ["portable", "batched"])
-def test_real_owned_loopback_and_closed_sender(protocol: str, backend: str) -> None:
+@pytest.mark.parametrize("typed", [False, True], ids=["str", "typed"])
+def test_real_owned_loopback_and_closed_sender(
+    protocol: str, backend: str, typed: bool
+) -> None:
     import socket
 
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as receiver:
         receiver.bind(("127.0.0.1", 0))
         receiver.settimeout(1)
-        target = f"127.0.0.1:{receiver.getsockname()[1]}"
+        port = int(receiver.getsockname()[1])
+        target = (IPv4Address("127.0.0.1"), port) if typed else f"127.0.0.1:{port}"
         if protocol == "osc":
             sender = OSCSender._test_sender(
                 destination="192.0.2.1",

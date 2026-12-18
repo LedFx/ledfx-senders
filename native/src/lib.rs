@@ -5,6 +5,7 @@ pub mod buffer;
 mod change_mask;
 mod convert;
 pub mod ddp;
+mod destination;
 mod encoders;
 mod hue;
 mod nanoleaf;
@@ -17,6 +18,7 @@ pub mod sender;
 mod test_gate;
 pub mod transport;
 use crate::buffer::Banks;
+use crate::destination::SocketDestination;
 use crate::sender::{Sender, Transport};
 use crate::transport::{MemoryTransport, SocketTransport};
 use pyo3::types::{PyDict, PyMemoryView};
@@ -75,29 +77,23 @@ fn construct(
     templates: Vec<Vec<u8>>,
     spans: Vec<crate::buffer::Span>,
     count: usize,
-    destinations: Vec<String>,
+    destinations: Vec<SocketDestination>,
     sync: Vec<u8>,
     discovery: Vec<Vec<u8>>,
     mode: &str,
     backend: &str,
     batch_size: usize,
-    override_destination: Option<String>,
+    override_destination: Option<SocketDestination>,
 ) -> PyResult<Engine> {
     let remap: Option<SocketAddrV4> = override_destination
-        .map(|s| {
-            s.parse()
-                .map_err(|_| PyValueError::new_err("invalid override destination"))
-        })
+        .map(|d| d.ipv4("invalid override destination"))
         .transpose()?;
     if remap.is_some_and(|a| !a.ip().is_loopback()) {
         return Err(PyValueError::new_err("override must be loopback"));
     }
     let destinations = destinations
-        .into_iter()
-        .map(|s| {
-            s.parse()
-                .map_err(|_| PyValueError::new_err("invalid IPv4 destination"))
-        })
+        .iter()
+        .map(|d| d.ipv4("invalid IPv4 destination"))
         .collect::<PyResult<Vec<SocketAddrV4>>>()?;
     let destinations = if let Some(a) = remap {
         vec![a; destinations.len()]
@@ -165,7 +161,7 @@ impl Engine {
         templates: Vec<Vec<u8>>,
         spans: Vec<crate::buffer::Span>,
         count: usize,
-        destinations: Vec<String>,
+        destinations: Vec<SocketDestination>,
         sync: Vec<u8>,
         discovery: Vec<Vec<u8>>,
     ) -> PyResult<Self> {
@@ -190,13 +186,13 @@ impl Engine {
         templates: Vec<Vec<u8>>,
         spans: Vec<crate::buffer::Span>,
         count: usize,
-        destinations: Vec<String>,
+        destinations: Vec<SocketDestination>,
         sync: Vec<u8>,
         discovery: Vec<Vec<u8>>,
         mode: &str,
         backend: &str,
         batch_size: usize,
-        override_destination: Option<String>,
+        override_destination: Option<SocketDestination>,
     ) -> PyResult<Self> {
         construct(
             templates,

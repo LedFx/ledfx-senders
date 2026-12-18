@@ -26,8 +26,8 @@ class BlockApplication(importlib.abc.MetaPathFinder):
 sys.meta_path.insert(0, BlockApplication())
 from ledfx_senders import Frame
 from ledfx_senders import E131Sender
-from ledfx_senders.e131 import ChannelLayout
-sender = E131Sender._test_sender(ChannelLayout(3), destination='multicast', source_name='independent', mode='capture')
+from ledfx_senders.e131 import ChannelLayout, E131Destinations
+sender = E131Sender._test_sender(ChannelLayout(3), E131Destinations.multicast(), source_name='independent', mode='capture')
 frame: Frame = bytes([1, 2, 3])
 sender.send(frame)
 assert sender._engine.captures()[0][0][126:129] == bytes([1, 2, 3])

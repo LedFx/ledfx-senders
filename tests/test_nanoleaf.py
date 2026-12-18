@@ -1,6 +1,7 @@
 """Nanoleaf official version-1/2 fixtures, atomic validation and UDP ownership."""
 
 import socket
+from ipaddress import IPv4Address
 
 import numpy as np
 import pytest
@@ -9,10 +10,14 @@ from ledfx_senders import NanoleafSender
 
 
 def sender(
-    version: int, ids: tuple[int, ...], mode: str = "capture", port: int = 60222
+    version: int,
+    ids: tuple[int, ...],
+    mode: str = "capture",
+    port: int = 60222,
+    destination: str | IPv4Address = "127.0.0.1",
 ) -> NanoleafSender:
     return NanoleafSender._test_sender(
-        destination="127.0.0.1", port=port, version=version, panel_ids=ids, mode=mode
+        destination=destination, port=port, version=version, panel_ids=ids, mode=mode
     )
 
 
@@ -78,11 +83,18 @@ def test_full_datagram_boundary_without_ip_fragment_delivery(
     s.close()
 
 
-def test_actual_loopback_delivery_and_close() -> None:
+@pytest.mark.parametrize("destination", ["127.0.0.1", IPv4Address("127.0.0.1")])
+def test_actual_loopback_delivery_and_close(destination: str | IPv4Address) -> None:
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as receiver:
         receiver.bind(("127.0.0.1", 0))
         receiver.settimeout(1)
-        s = sender(1, (42,), mode="socket", port=receiver.getsockname()[1])
+        s = sender(
+            1,
+            (42,),
+            mode="socket",
+            port=receiver.getsockname()[1],
+            destination=destination,
+        )
         s.send(np.array([[1, 2, 3]], dtype=np.uint8))
         assert receiver.recv(128) == bytes.fromhex("012a010102030001")
         s.close()

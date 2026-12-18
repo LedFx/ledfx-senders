@@ -1,7 +1,9 @@
 """OSC sender with original-value traffic suppression."""
 
+from ipaddress import IPv4Address, IPv6Address
 from typing import Self
 
+from ledfx_senders._destination import SocketDestination
 from ledfx_senders._sender import _StatefulSender
 from ledfx_senders._validation import _integer
 
@@ -19,7 +21,7 @@ class OSCSender(_StatefulSender):
     def __init__(
         self,
         *,
-        destination: str,
+        destination: str | IPv4Address | IPv6Address,
         pixel_count: int,
         path: str,
         send_type: str,
@@ -38,7 +40,7 @@ class OSCSender(_StatefulSender):
     def _setup(
         self,
         *,
-        destination: str,
+        destination: str | IPv4Address | IPv6Address,
         pixel_count: int,
         path: str,
         send_type: str,
@@ -47,7 +49,7 @@ class OSCSender(_StatefulSender):
         mode: str = "socket",
         backend: str = "batched",
         batch_size: int = 64,
-        override_destination: str | None = None,
+        override_destination: SocketDestination | None = None,
     ) -> None:
         _integer(pixel_count, "pixel_count", 1, 1_000_000)
         if type(starting_addr) is not int or starting_addr < 0:
@@ -81,7 +83,7 @@ class OSCSender(_StatefulSender):
     def _test_sender(
         cls,
         *,
-        destination: str,
+        destination: str | IPv4Address | IPv6Address,
         pixel_count: int,
         path: str,
         send_type: str,
@@ -90,7 +92,7 @@ class OSCSender(_StatefulSender):
         mode: str,
         backend: str = "batched",
         batch_size: int = 64,
-        override_destination: str | None = None,
+        override_destination: SocketDestination | None = None,
     ) -> Self:
         sender = cls.__new__(cls)
         sender._setup(

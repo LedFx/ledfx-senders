@@ -1,11 +1,11 @@
 from ledfx_senders import E131Sender
-from ledfx_senders.e131 import ChannelLayout
+from ledfx_senders.e131 import ChannelLayout, E131Destinations
 
 
 def test_capture_sequence_and_close() -> None:
     sender = E131Sender._test_sender(
         ChannelLayout(513, universe_size=512),
-        destination="127.0.0.1",
+        E131Destinations.unicast("127.0.0.1"),
         source_name="test",
         mode="capture",
         clock=lambda: 0.0,
@@ -28,6 +28,7 @@ import socket
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from ipaddress import IPv4Address, IPv6Address
 
 import pytest
 
@@ -35,7 +36,7 @@ import pytest
 def make_sender(count: int = 3) -> E131Sender:
     return E131Sender._test_sender(
         ChannelLayout(count, universe_size=1),
-        destination="multicast",
+        E131Destinations.multicast(),
         source_name="test",
         mode="capture",
         clock=lambda: 0.0,
@@ -98,7 +99,7 @@ def test_real_loopback_all_packets_use_same_state_machine(backend: str) -> None:
         receiver.settimeout(2)
         sender = E131Sender._test_sender(
             ChannelLayout(3, universe_size=1),
-            destination="multicast",
+            E131Destinations.multicast(),
             source_name="test",
             mode="socket",
             backend=backend,
@@ -132,7 +133,7 @@ def test_real_loopback_all_packets_use_same_state_machine(backend: str) -> None:
 def test_concurrent_direct_native_send_service_close() -> None:
     sender = E131Sender._test_sender(
         ChannelLayout(50000),
-        destination="127.0.0.1",
+        E131Destinations.unicast("127.0.0.1"),
         source_name="test",
         mode="discard",
     )
@@ -195,9 +196,7 @@ def test_real_multicast_production_sender() -> None:
                 socket.IP_ADD_MEMBERSHIP,
                 socket.inet_aton(group) + socket.inet_aton("127.0.0.1"),
             )
-        sender = E131Sender(
-            ChannelLayout(3), destination="multicast", source_name="test"
-        )
+        sender = E131Sender.multicast(ChannelLayout(3), source_name="test")
         sender._engine._test_loopback_multicast()
         sender.send(bytes([12, 13, 14]))
         datagrams = [receiver.recvfrom(2048) for _ in range(2)]
@@ -230,7 +229,7 @@ def test_internal_factory_rejects_invalid_backend_configuration(
     with pytest.raises(ValueError):
         E131Sender._test_sender(
             ChannelLayout(3),
-            destination="multicast",
+            E131Destinations.multicast(),
             source_name="test",
             mode=mode,
             backend=backend,
@@ -267,12 +266,13 @@ def test_buffer_protocol_reentrancy_under_subprocess_watchdog(
     script = textwrap.dedent("""
         import sys
         from ledfx_senders import E131Sender
+        from ledfx_senders.e131 import E131Destinations
         from ledfx_senders.e131_buffer import ChannelLayout, PacketBanks
         target, callback, wrapped = sys.argv[1:]
         events = []
         if target == 'engine':
-            sender = E131Sender._test_sender(ChannelLayout(3), destination='multicast',
-                                           source_name='test', mode='capture')
+            sender = E131Sender._test_sender(ChannelLayout(3), E131Destinations.multicast(), source_name='test',
+                                           mode='capture')
             native = sender._engine
             def update(frame): native.send(frame, 0.0)
             def inspect(): return native.closed
@@ -341,12 +341,13 @@ def test_buffer_release_reentrancy_on_native_errors(
         import sys
         from array import array
         from ledfx_senders import E131Sender
+        from ledfx_senders.e131 import E131Destinations
         from ledfx_senders.e131_buffer import ChannelLayout, PacketBanks
         target, failure = sys.argv[1:]
         events = []
         if target == 'engine':
-            sender = E131Sender._test_sender(ChannelLayout(3), destination='multicast',
-                                           source_name='test', mode='capture')
+            sender = E131Sender._test_sender(ChannelLayout(3), E131Destinations.multicast(), source_name='test',
+                                           mode='capture')
             native = sender._engine
             def update(frame): native.send(frame, 0.0)
             def inspect(): return native.closed
@@ -450,3 +451,112 @@ def test_contended_native_calls_allow_python_progress(operation: str) -> None:
         gate.release()
         sender.close(False)
         faulthandler.cancel_dump_traceback_later()
+
+
+@pytest.mark.parametrize("destination", ["127.0.0.1", IPv4Address("127.0.0.1")])
+def test_unicast_sends_every_universe_to_its_receiver(
+    destination: str | IPv4Address,
+) -> None:
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as receiver:
+        receiver.bind(("127.0.0.1", 0))
+        receiver.settimeout(2)
+        sender = E131Sender.unicast(
+            ChannelLayout(3, universe_size=1),
+            destination,
+            source_name="test",
+            port=int(receiver.getsockname()[1]),
+        )
+        # Sync and discovery still go to their groups: keep them on loopback.
+        sender._engine._test_loopback_multicast()
+        sender.send(bytes([1, 2, 3]))
+        packets = [receiver.recv(2048) for _ in range(3)]
+        assert [len(p) for p in packets] == [638, 638, 638]
+        assert [p[126] for p in packets] == [1, 2, 3]
+        sender.close(False)
+
+
+def test_multicast_sends_each_universe_to_its_derived_group() -> None:
+    sender = E131Sender._test_sender(
+        ChannelLayout(3, universe=255, universe_size=1),
+        E131Destinations.multicast(),
+        source_name="test",
+        mode="capture",
+        clock=lambda: 0.0,
+    )
+    sender.send(bytes([1, 2, 3]))
+    assert [d for _, d in sender._engine.captures()] == [
+        "239.255.0.255:5568",
+        "239.255.1.0:5568",
+        "239.255.1.1:5568",
+        "239.255.249.255:5568",
+    ]
+    sender.close(False)
+
+
+def test_unicast_capture_addresses_the_receiver_and_port() -> None:
+    sender = E131Sender._test_sender(
+        ChannelLayout(3, universe_size=1),
+        E131Destinations.unicast(IPv4Address("192.0.2.1"), port=6000),
+        source_name="test",
+        mode="capture",
+        clock=lambda: 0.0,
+    )
+    sender.send(bytes([1, 2, 3]))
+    assert [d for _, d in sender._engine.captures()] == [
+        "192.0.2.1:6000",
+        "192.0.2.1:6000",
+        "192.0.2.1:6000",
+        "239.255.249.255:5568",
+    ]
+    sender.close(False)
+
+
+def test_the_old_destination_keyword_is_gone() -> None:
+    old: dict[str, object] = {"destination": "multicast", "source_name": "test"}
+    with pytest.raises(TypeError, match="destination"):
+        E131Sender(ChannelLayout(3), **old)  # type: ignore[arg-type]
+
+
+def test_a_string_is_not_e131_destinations() -> None:
+    with pytest.raises(TypeError, match=r"E131Sender\.multicast\(\)"):
+        E131Sender(ChannelLayout(3), "multicast", source_name="test")  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "receiver",
+    [(IPv4Address("239.255.0.1"), 5568), (IPv6Address("ff02::1"), 5568)],
+    ids=["IPv4", "IPv6"],
+)
+def test_e131_destinations_refuse_a_group_however_built(
+    receiver: tuple[IPv4Address | IPv6Address, int],
+) -> None:
+    with pytest.raises(ValueError, match=r"E131Sender\.multicast\(\)"):
+        E131Destinations(receiver)
+
+
+def test_e131_destinations_refuse_ipv6() -> None:
+    with pytest.raises(ValueError, match="IPv6 destinations are not supported"):
+        E131Destinations.unicast(IPv6Address("::1"))
+
+
+def test_unicast_rejects_the_multicast_string() -> None:
+    with pytest.raises(ValueError, match=r"E131Sender\.multicast\(\)"):
+        E131Sender.unicast(ChannelLayout(3), "multicast", source_name="test")
+
+
+@pytest.mark.parametrize(
+    "destination",
+    ["239.255.0.1", IPv4Address("239.255.0.1"), IPv6Address("ff02::1")],
+    ids=["str", "IPv4Address", "IPv6Address"],
+)
+def test_unicast_rejects_a_multicast_group(
+    destination: str | IPv4Address | IPv6Address,
+) -> None:
+    with pytest.raises(ValueError, match=r"E131Sender\.multicast\(\)"):
+        E131Sender.unicast(ChannelLayout(3), destination, source_name="test")
+
+
+@pytest.mark.parametrize("port", [0, 65536, True])
+def test_unicast_rejects_an_invalid_port(port: int) -> None:
+    with pytest.raises((TypeError, ValueError)):
+        E131Sender.unicast(ChannelLayout(3), "127.0.0.1", source_name="test", port=port)
