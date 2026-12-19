@@ -209,7 +209,7 @@ def test_e131_unicast_to_a_typed_address() -> None:
     sender.send(bytes(3))
     assert [d for _, d in sender._engine.captures()] == [
         "127.0.0.1:5568",
-        "239.255.249.255:5568",
+        "127.0.0.1:5568",
     ]
     sender.close(False)
 

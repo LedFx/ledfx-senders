@@ -53,11 +53,15 @@ class Engine:
 
         Raises ConnectionRefusedError when a unicast receiver's port is closed,
         and OSError with errno EHOSTUNREACH or ENETUNREACH when its host or
-        network cannot be reached. Multicast reports neither.
+        network cannot be reached. Multicast reports neither. A multicast sync
+        that cannot go out is counted in counters(), not raised.
         """
 
     def service(self, now: float) -> None:
-        """Send discovery and a due refresh. Raises the errors send raises."""
+        """Send discovery and a due refresh. Raises the errors send raises.
+
+        A discovery that cannot go out is counted in counters(), not raised.
+        """
     def close(self, blackout: bool, now: float) -> None: ...
     @property
     def closed(self) -> bool: ...

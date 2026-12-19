@@ -54,8 +54,8 @@ is back succeeds. Windows reports a closed port as `WSAECONNRESET` on a
 receive, not a send, so the senders receive what is waiting before each send and
 raise it as `ConnectionRefusedError` too. Multicast E1.31 and broadcast
 Art-Net have no one receiver and report neither; unicast E1.31 sends its
-universes over the connected socket, and sync and discovery to their groups over
-a second, unconnected one.
+universes and sync over the connected socket, and discovery to its group over a
+second, unconnected one.
 
 `E131Sender` has two constructors:
 
@@ -68,8 +68,13 @@ a second, unconnected one.
   group, 239.255.<high byte>.<low byte>. `e131_packet.multicast_address(universe)`
   returns that group as an `IPv4Address`.
 
-Both send synchronization and discovery packets to their standard multicast
-groups on port 5568. Each builds an `E131Destinations` (from `ledfx_senders.e131`)
+A unicast sender sends each frame's synchronization packet to its receiver, on
+the data's connected socket, and a multicast sender sends it to the sync
+group. Both send universe discovery to its multicast group,
+239.255.250.214, on port 5568. Neither raises for a send that is not frame data:
+discovery that cannot go out, as from a host with no route to the multicast
+groups, and a multicast sync that cannot, are counted and skipped. Data that
+cannot go out still raises. Each builds an `E131Destinations` (from `ledfx_senders.e131`)
 and passes it to `E131Sender(layout, destinations, *, source_name, ...)`. Its own
 `E131Destinations.unicast(destination, port=5568)` and `E131Destinations.multicast()`
 make the same checks, and a group address is refused however one is built.

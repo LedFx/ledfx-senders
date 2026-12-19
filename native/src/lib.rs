@@ -19,7 +19,7 @@ mod test_gate;
 pub mod transport;
 use crate::buffer::Banks;
 use crate::destination::SocketDestination;
-use crate::sender::{Sender, Transport};
+use crate::sender::{Sender, Transport, unicast_receiver};
 use crate::transport::{Destinations, MemoryTransport, SocketTransport, os_error};
 use pyo3::types::{PyDict, PyMemoryView};
 use std::io;
@@ -71,21 +71,18 @@ use std::sync::Mutex;
 pub struct Engine {
     inner: Mutex<Sender<Transport>>,
 }
-/// The sockets an E1.31 engine needs. Unicast sends every universe to one
-/// receiver, which its socket connects to, but sync and discovery still go to
-/// their multicast groups. Multicast has no one receiver. A loopback override
-/// takes sync and discovery too, so everything goes to the one receiver.
+/// The sockets an E1.31 engine needs. Unicast sends every universe and its
+/// sync to one receiver, which its socket connects to; only discovery, which
+/// is multicast by definition, still goes to its group, over a second socket.
+/// Multicast has no one receiver. A loopback override takes discovery too, so
+/// everything goes to the one receiver.
 fn e131_destinations(universes: &[SocketAddrV4], remap: Option<SocketAddrV4>) -> Destinations {
     if let Some(receiver) = remap {
         return Destinations::Receiver(receiver);
     }
-    match universes.first() {
-        Some(&receiver)
-            if !receiver.ip().is_multicast() && universes.iter().all(|&u| u == receiver) =>
-        {
-            Destinations::ReceiverAndGroups(receiver)
-        }
-        _ => Destinations::Groups,
+    match unicast_receiver(universes) {
+        Some(receiver) => Destinations::ReceiverAndGroups(receiver),
+        None => Destinations::Groups,
     }
 }
 // Mirrors setup-only binding arguments; grouping would obscure the public ABI.

@@ -19,7 +19,7 @@ def test_capture_sequence_and_close() -> None:
     assert len(sync) == 257
     assert [p[44] for p, _ in sync] == list(range(256)) + [0]
     assert [len(p) for p, _ in packets] == [638, 638, 49] * 257
-    assert all(d == "239.255.249.255:5568" for _, d in sync)
+    assert all(d == "127.0.0.1:5568" for _, d in sync)
     sender.close()
     assert sender.closed
 
@@ -466,12 +466,12 @@ def test_unicast_sends_every_universe_to_its_receiver(
             source_name="test",
             port=int(receiver.getsockname()[1]),
         )
-        # Sync and discovery still go to their groups: keep them on loopback.
+        # Discovery still goes to its group: keep it on loopback.
         sender._engine._test_loopback_multicast()
         sender.send(bytes([1, 2, 3]))
-        packets = [receiver.recv(2048) for _ in range(3)]
-        assert [len(p) for p in packets] == [638, 638, 638]
-        assert [p[126] for p in packets] == [1, 2, 3]
+        packets = [receiver.recv(2048) for _ in range(4)]
+        assert [len(p) for p in packets] == [638, 638, 638, 49]
+        assert [p[126] for p in packets[:3]] == [1, 2, 3]
         sender.close(False)
 
 
@@ -506,7 +506,7 @@ def test_unicast_capture_addresses_the_receiver_and_port() -> None:
         "192.0.2.1:6000",
         "192.0.2.1:6000",
         "192.0.2.1:6000",
-        "239.255.249.255:5568",
+        "192.0.2.1:6000",
     ]
     sender.close(False)
 
