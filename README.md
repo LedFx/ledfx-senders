@@ -70,7 +70,7 @@ second, unconnected one.
 
 A unicast sender sends each frame's synchronization packet to its receiver, on
 the data's connected socket, and a multicast sender sends it to the sync
-group. Both send universe discovery to its multicast group,
+universe's group. Both send universe discovery to its multicast group,
 239.255.250.214, on port 5568. Neither raises for a send that is not frame data:
 discovery that cannot go out, as from a host with no route to the multicast
 groups, and a multicast sync that cannot, are counted and skipped. Data that

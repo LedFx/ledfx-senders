@@ -3,7 +3,7 @@ use crate::buffer::Banks;
 use crate::transport::{Datagram, DatagramTransport, MemoryTransport, SocketTransport};
 use std::{
     io,
-    net::SocketAddrV4,
+    net::{Ipv4Addr, SocketAddrV4},
     time::{Duration, Instant},
 };
 
@@ -37,19 +37,27 @@ pub fn unicast_receiver(destinations: &[SocketAddrV4]) -> Option<SocketAddrV4> {
     }
 }
 
+/// The sync packet's Synchronization Address, two bytes in network order.
+const SYNC_ADDRESS: usize = 45;
+const E131_PORT: u16 = 5568;
+
 /// Where a frame's sync packet goes. A unicast sender sends it to its receiver,
 /// after the data and on the same connected socket, so a host with no route to
 /// the multicast groups still synchronizes it. ANSI E1.31-2018 §6.3.3.1 lets a
 /// receiver ignore a sync packet sent to a multicast address that is not its
 /// Synchronization Address's group; one sent to the receiver itself is not
-/// such a packet. A multicast sender sends it to the sync group.
+/// such a packet. A multicast sender sends it to the group of the universe the
+/// sync packet names, 239.255.<high byte>.<low byte>.
 fn sync_destination(
     destinations: &[SocketAddrV4],
+    sync: &[u8],
     override_destination: Option<SocketAddrV4>,
 ) -> SocketAddrV4 {
-    override_destination
-        .or_else(|| unicast_receiver(destinations))
-        .unwrap_or_else(|| "239.255.249.255:5568".parse().unwrap())
+    if let Some(receiver) = override_destination.or_else(|| unicast_receiver(destinations)) {
+        return receiver;
+    }
+    let [high, low] = [sync[SYNC_ADDRESS], sync[SYNC_ADDRESS + 1]];
+    SocketAddrV4::new(Ipv4Addr::new(239, 255, high, low), E131_PORT)
 }
 pub struct Sender<T: DatagramTransport> {
     pub banks: Banks,
@@ -93,7 +101,7 @@ impl<T: DatagramTransport> Sender<T> {
             ));
         }
         let n = destinations.len();
-        let sync_destination = sync_destination(&destinations, override_destination);
+        let sync_destination = sync_destination(&destinations, &sync, override_destination);
         Ok(Self {
             native_clock: Box::new(Instant::now),
             banks,

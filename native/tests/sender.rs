@@ -209,6 +209,25 @@ fn unicast_sync_goes_to_the_receiver() {
     assert_eq!(s.transport.packets[3].len(), 49);
 }
 #[test]
+fn multicast_sync_goes_to_the_sync_universes_group() {
+    let mut s = multicast_sender();
+    s.send_prepared(0, 0.0).unwrap();
+    assert_eq!(
+        addresses(&s.transport.destinations),
+        vec![
+            "239.255.0.1:5568",
+            "239.255.0.2:5568",
+            "239.255.0.3:5568",
+            "239.255.249.255:5568",
+        ]
+    );
+    let mut s = multicast_sender();
+    s.sync = sync_packet(1);
+    s.sync_destination = sync_destination(&s.destinations, &s.sync, None);
+    s.send_prepared(0, 0.0).unwrap();
+    assert_eq!(s.transport.destinations[3].to_string(), "239.255.0.1:5568");
+}
+#[test]
 fn unicast_without_a_multicast_route_sends_every_frame() {
     let mut s = sender();
     s.transport.no_multicast_route = true;

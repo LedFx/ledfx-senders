@@ -237,7 +237,7 @@ class E131Sender:
         """Send one frame, then a sync packet.
 
         A unicast sender sends the sync to its receiver, a multicast sender to
-        the sync group.
+        the sync universe's group.
 
         Raises ConnectionRefusedError when the receiver's port is closed, and
         OSError with errno EHOSTUNREACH or ENETUNREACH when its host or network

@@ -511,6 +511,23 @@ def test_unicast_capture_addresses_the_receiver_and_port() -> None:
     sender.close(False)
 
 
+def test_multicast_sync_goes_to_its_sync_universes_group() -> None:
+    sender = E131Sender._test_sender(
+        ChannelLayout(1, universe_size=1),
+        E131Destinations.multicast(),
+        source_name="test",
+        mode="capture",
+        sync_universe=1000,
+        clock=lambda: 0.0,
+    )
+    sender.send(bytes([1]))
+    assert [d for _, d in sender._engine.captures()] == [
+        "239.255.0.1:5568",
+        "239.255.3.232:5568",
+    ]
+    sender.close(False)
+
+
 def test_the_old_destination_keyword_is_gone() -> None:
     old: dict[str, object] = {"destination": "multicast", "source_name": "test"}
     with pytest.raises(TypeError, match="destination"):
