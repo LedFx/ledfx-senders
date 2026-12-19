@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.6.0](https://github.com/LedFx/ledfx-senders/compare/v0.5.1...v0.6.0) (2026-12-19)
+
+
+### ⚠ BREAKING CHANGES
+
+* typed IP destinations, and E131Sender.unicast() / multicast() ([#49](https://github.com/LedFx/ledfx-senders/issues/49))
+
+### Features
+
+* **encoders:** encode Nanoleaf TCP animData natively ([#47](https://github.com/LedFx/ledfx-senders/issues/47)) ([c09779a](https://github.com/LedFx/ledfx-senders/commit/c09779adacc3a4ea88ed7e1c974258a67194aa29))
+* report an unreachable receiver from unicast senders ([#51](https://github.com/LedFx/ledfx-senders/issues/51)) ([e5a9243](https://github.com/LedFx/ledfx-senders/commit/e5a9243cd463ff5a0f287b8d44d24bbc4adb5c5e))
+* typed IP destinations, and E131Sender.unicast() / multicast() ([#49](https://github.com/LedFx/ledfx-senders/issues/49)) ([55cf28e](https://github.com/LedFx/ledfx-senders/commit/55cf28e0a74dac64957ae262abec58bd0098314a))
+
+
+### Bug Fixes
+
+* **e131:** unicast sync to the receiver, discovery never fails a frame ([#52](https://github.com/LedFx/ledfx-senders/issues/52)) ([1166af2](https://github.com/LedFx/ledfx-senders/commit/1166af23a083356d0aa7c4efba3c109fec1dfaaa))
+
 ## [0.5.1](https://github.com/LedFx/ledfx-senders/compare/v0.5.0...v0.5.1) (2026-12-16)
 
 
