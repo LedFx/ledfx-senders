@@ -48,7 +48,7 @@ def _e131(port: int) -> Opened:
     sender = E131Sender.unicast(
         ChannelLayout(3), "127.0.0.1", source_name="test", port=port
     )
-    # Sync and discovery still go to their groups: keep them on loopback.
+    # Discovery still goes to its group: keep it on loopback.
     sender._engine._test_loopback_multicast()
     return sender, lambda value: sender.send(_frame(value))
 

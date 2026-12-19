@@ -3,7 +3,7 @@ use crate::buffer::Banks;
 use crate::transport::{Datagram, DatagramTransport, MemoryTransport, SocketTransport};
 use std::{
     io,
-    net::SocketAddrV4,
+    net::{Ipv4Addr, SocketAddrV4},
     time::{Duration, Instant},
 };
 
@@ -24,6 +24,40 @@ impl DatagramTransport for Transport {
             Self::Memory(t) => t.close(),
         }
     }
+}
+/// The one unicast receiver every universe goes to, or None for multicast.
+pub fn unicast_receiver(destinations: &[SocketAddrV4]) -> Option<SocketAddrV4> {
+    match destinations.first() {
+        Some(&receiver)
+            if !receiver.ip().is_multicast() && destinations.iter().all(|&d| d == receiver) =>
+        {
+            Some(receiver)
+        }
+        _ => None,
+    }
+}
+
+/// The sync packet's Synchronization Address, two bytes in network order.
+const SYNC_ADDRESS: usize = 45;
+const E131_PORT: u16 = 5568;
+
+/// Where a frame's sync packet goes. A unicast sender sends it to its receiver,
+/// after the data and on the same connected socket, so a host with no route to
+/// the multicast groups still synchronizes it. ANSI E1.31-2018 §6.3.3.1 lets a
+/// receiver ignore a sync packet sent to a multicast address that is not its
+/// Synchronization Address's group; one sent to the receiver itself is not
+/// such a packet. A multicast sender sends it to the group of the universe the
+/// sync packet names, 239.255.<high byte>.<low byte>.
+fn sync_destination(
+    destinations: &[SocketAddrV4],
+    sync: &[u8],
+    override_destination: Option<SocketAddrV4>,
+) -> SocketAddrV4 {
+    if let Some(receiver) = override_destination.or_else(|| unicast_receiver(destinations)) {
+        return receiver;
+    }
+    let [high, low] = [sync[SYNC_ADDRESS], sync[SYNC_ADDRESS + 1]];
+    SocketAddrV4::new(Ipv4Addr::new(239, 255, high, low), E131_PORT)
 }
 pub struct Sender<T: DatagramTransport> {
     pub banks: Banks,
@@ -67,14 +101,14 @@ impl<T: DatagramTransport> Sender<T> {
             ));
         }
         let n = destinations.len();
+        let sync_destination = sync_destination(&destinations, &sync, override_destination);
         Ok(Self {
             native_clock: Box::new(Instant::now),
             banks,
             transport,
             closed: false,
             destinations,
-            sync_destination: override_destination
-                .unwrap_or_else(|| "239.255.249.255:5568".parse().unwrap()),
+            sync_destination,
             discovery_destination: override_destination
                 .unwrap_or_else(|| "239.255.250.214:5568".parse().unwrap()),
             sync,
@@ -163,6 +197,16 @@ impl<T: DatagramTransport> Sender<T> {
         if termination {
             return Ok(());
         }
+        match self.send_sync(deadline) {
+            // A multicast sync is not frame data, and the data went out: the
+            // failure is counted, not raised. A unicast sync goes to the
+            // receiver on the data's socket, so its error is the receiver's,
+            // and the OS reports that once: it fails the frame like the data.
+            Err(_) if self.sync_destination.ip().is_multicast() => Ok(()),
+            result => result,
+        }
+    }
+    fn send_sync(&mut self, deadline: Instant) -> io::Result<()> {
         if (self.native_clock)() >= deadline {
             self.errors += 1;
             return Err(io::Error::new(io::ErrorKind::TimedOut, "sync deadline"));
@@ -192,10 +236,18 @@ impl<T: DatagramTransport> Sender<T> {
             }
         }
     }
-    fn announce(&mut self, now: f64, deadline: Instant) -> io::Result<()> {
+    /// Send universe discovery when it is due. Discovery goes only to its
+    /// multicast group, and is not frame data, so it never fails a frame: a
+    /// failure is counted in `errors` and tried again at the next interval.
+    fn announce(&mut self, now: f64, deadline: Instant) {
         if self.last_discovery.is_some_and(|last| now - last < 10.0) {
-            return Ok(());
+            return;
         }
+        self.last_discovery = Some(now);
+        // send_discovery counts its failure, and nothing else can take it.
+        let _ = self.send_discovery(deadline);
+    }
+    fn send_discovery(&mut self, deadline: Instant) -> io::Result<()> {
         let mut storage: [Datagram<'_>; 128] = std::array::from_fn(|_| Datagram {
             bytes: &[],
             destination: self.discovery_destination,
@@ -238,7 +290,6 @@ impl<T: DatagramTransport> Sender<T> {
                 }
             }
         }
-        self.last_discovery = Some(now);
         Ok(())
     }
     pub fn send_prepared(&mut self, kind: u8, now: f64) -> io::Result<()> {
@@ -261,7 +312,7 @@ impl<T: DatagramTransport> Sender<T> {
             return Ok(());
         }
         let deadline = (self.native_clock)() + Duration::from_millis(200);
-        self.announce(now, deadline)?;
+        self.announce(now, deadline);
         if self.committed && self.last_data.is_some_and(|last| now - last >= 0.8) {
             self.transmit(false, false, deadline)?;
             self.last_data = Some(now);

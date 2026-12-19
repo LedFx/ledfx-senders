@@ -236,11 +236,15 @@ class E131Sender:
     def send(self, frame: Frame) -> None:
         """Send one frame, then a sync packet.
 
+        A unicast sender sends the sync to its receiver, a multicast sender to
+        the sync universe's group.
+
         Raises ConnectionRefusedError when the receiver's port is closed, and
         OSError with errno EHOSTUNREACH or ENETUNREACH when its host or network
         cannot be reached. The OS reports these on a later send than the one that
         found the receiver gone, and once each: a send after the receiver is back
-        succeeds. A multicast sender reports neither.
+        succeeds. A multicast sender reports neither, and raises OSError only
+        when a universe's data cannot go out: a sync that cannot is skipped.
         """
         now = self._clock()
         self._engine.send(normalize_frame(frame, self.layout.channel_count), now)
@@ -248,7 +252,10 @@ class E131Sender:
     def service(self, now: float | None = None) -> None:
         """Send discovery, and refresh the last frame when it is due.
 
-        Raises the errors send() raises.
+        Raises the errors send() raises for the refresh. Discovery, which goes
+        to its multicast group even from a unicast sender, never raises: one
+        that cannot go out, as from a host with no multicast route, is skipped
+        until the next is due.
         """
         self._engine.service(self._clock() if now is None else now)
 

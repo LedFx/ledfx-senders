@@ -25,7 +25,7 @@ pub enum Destinations {
     /// receiver that is gone (ECONNREFUSED, EHOSTUNREACH) on a later send.
     Receiver(SocketAddrV4),
     /// One unicast receiver, and multicast groups besides: E1.31 unicast sends
-    /// its universes to the receiver but sync and discovery to their groups.
+    /// its universes and sync to the receiver, and only discovery to its group.
     ReceiverAndGroups(SocketAddrV4),
 }
 
@@ -375,8 +375,12 @@ impl DatagramTransport for SocketTransport {
         if self.closed() {
             return Err(io::Error::new(io::ErrorKind::NotConnected, "closed socket"));
         }
+        // Only a batch to the receiver takes its report: a batch to the groups
+        // (E1.31 discovery) may have its errors dropped, and the report with them.
         #[cfg(windows)]
-        if let Some(receiver) = &self.receiver {
+        if let Some(receiver) = &self.receiver
+            && packets.iter().any(|p| p.destination == receiver.address)
+        {
             receiver.take_reported_error()?;
         }
         // The socket the last submission used, for the readiness wait after it
