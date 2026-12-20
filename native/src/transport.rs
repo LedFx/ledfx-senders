@@ -11,7 +11,7 @@ pub struct Datagram<'a> {
 }
 pub trait DatagramTransport: Send {
     /// Errors accept zero; a failure after progress returns the accepted prefix,
-    /// except an unreachable receiver, which is always reported.
+    /// except an unreachable receiver, which this batch or the next reports.
     fn send_batch(&mut self, packets: &[Datagram<'_>], deadline: Instant) -> io::Result<usize>;
     fn close(&mut self);
 }
@@ -36,14 +36,123 @@ struct ReceiverSocket {
     socket: UdpSocket,
     address: SocketAddrV4,
     connected: Cell<bool>,
+    /// A report that arrived part way through a batch, for the next one to raise.
+    #[cfg(target_os = "linux")]
+    reported: Cell<Option<io::Error>>,
+    /// Sends in a row that failed with nothing queued to say why.
+    #[cfg(target_os = "linux")]
+    unexplained: Cell<u8>,
 }
 impl ReceiverSocket {
+    fn open(address: SocketAddrV4) -> io::Result<Self> {
+        let socket = open_socket()?;
+        #[cfg(target_os = "linux")]
+        linux_errors::enable(&socket)?;
+        Ok(Self {
+            socket,
+            address,
+            connected: Cell::new(false),
+            #[cfg(target_os = "linux")]
+            reported: Cell::new(None),
+            #[cfg(target_os = "linux")]
+            unexplained: Cell::new(0),
+        })
+    }
+
     fn connected(&self) -> io::Result<&UdpSocket> {
         if !self.connected.get() {
             self.socket.connect(self.address)?;
             self.connected.set(true);
         }
         Ok(&self.socket)
+    }
+
+    /// Raise the report the last batch kept. Whatever was queued since tells of
+    /// the same datagrams, so it is taken too: none is left for after the
+    /// receiver is back.
+    #[cfg(target_os = "linux")]
+    fn take_reported_error(&self) -> io::Result<()> {
+        match self.reported.take() {
+            Some(error) => {
+                linux_errors::read(&self.socket);
+                Err(error)
+            }
+            None => Ok(()),
+        }
+    }
+
+    /// What one submission of `submitted` datagrams came to. An ICMP error fails
+    /// the next send before its datagram goes out, so that datagram is always
+    /// still to send. A report that the receiver is gone fails a batch before
+    /// its first datagram; later on, the batch finishes and the next one raises
+    /// it, so no frame is cut short or sent twice. An error about one datagram
+    /// only, such as time exceeded, fails nothing.
+    #[cfg(target_os = "linux")]
+    fn settle(
+        &self,
+        result: io::Result<usize>,
+        submitted: usize,
+        batch_started: bool,
+    ) -> io::Result<usize> {
+        use linux_errors::Reports;
+        const UNEXPLAINED_RETRIES: u8 = 3;
+        let unexplained = self.unexplained.take();
+        let submit_again = || Err(io::ErrorKind::Interrupted.into());
+        let report = |error| {
+            if batch_started {
+                self.reported.set(Some(error));
+                submit_again()
+            } else {
+                Err(error)
+            }
+        };
+        match result {
+            Ok(sent) => {
+                // sendmmsg stops at an error but does not say which.
+                if sent < submitted
+                    && let Reports::ReceiverGone(error) = linux_errors::read(&self.socket)
+                {
+                    self.reported.set(Some(error));
+                }
+                Ok(sent)
+            }
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+                ) =>
+            {
+                Err(error)
+            }
+            // A full device queue dropped the datagram. Without IP_RECVERR Linux
+            // calls that sent, and a late frame is worth no more than a lost one.
+            Err(error) if error.raw_os_error() == Some(libc::ENOBUFS) => Ok(1),
+            Err(error) => match linux_errors::read(&self.socket) {
+                Reports::ReceiverGone(error) => report(error),
+                Reports::OtherOnly => submit_again(),
+                // Datagrams from the receiver, which nothing reads, share the
+                // queue's space: they may have kept the reason out of it.
+                Reports::None if self.drop_received() => report(error),
+                // Linux queues an error, then fails the next send: a read in
+                // between leaves a failure whose reason is already dealt with.
+                // One that stays, such as no route, is the send's own.
+                Reports::None if unexplained < UNEXPLAINED_RETRIES => {
+                    self.unexplained.set(unexplained + 1);
+                    submit_again()
+                }
+                Reports::None => Err(error),
+            },
+        }
+    }
+
+    /// Drops the receiver's own datagrams, and says whether there were any.
+    #[cfg(target_os = "linux")]
+    fn drop_received(&self) -> bool {
+        let mut dropped = false;
+        while self.socket.recv(&mut [0u8; 1]).is_ok() {
+            dropped = true;
+        }
+        dropped
     }
 
     /// Windows reports a receiver's ICMP port-unreachable on the socket's next
@@ -74,6 +183,107 @@ impl ReceiverSocket {
             Some(error) => Err(refused_not_reset(error)),
             None => Ok(()),
         }
+    }
+}
+
+/// Linux's extended socket errors. A connected UDP socket is told of a closed
+/// port, but of a host that does not answer (ICMP host unreachable, also what
+/// the kernel sends itself when ARP fails) only with IP_RECVERR. That option
+/// also queues each ICMP error on the socket. The queue is what tells a missing
+/// host from an expired TTL, since both fail a send with EHOSTUNREACH.
+#[cfg(target_os = "linux")]
+mod linux_errors {
+    use std::io;
+    use std::net::UdpSocket;
+    use std::os::fd::AsRawFd;
+
+    const ICMP_DEST_UNREACH: u8 = 3;
+    const ICMP_FRAG_NEEDED: u8 = 4;
+
+    pub enum Reports {
+        None,
+        /// ICMP errors, but none that says the receiver is gone.
+        OtherOnly,
+        ReceiverGone(io::Error),
+    }
+
+    pub fn enable(socket: &UdpSocket) -> io::Result<()> {
+        let on: libc::c_int = 1;
+        // SAFETY: the option value is one live c_int, and its size is given.
+        let result = unsafe {
+            libc::setsockopt(
+                socket.as_raw_fd(),
+                libc::IPPROTO_IP,
+                libc::IP_RECVERR,
+                (&raw const on).cast(),
+                std::mem::size_of_val(&on) as _,
+            )
+        };
+        if result < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    /// Empties the error queue, which also clears the error the next send would
+    /// fail with. The socket's receive buffer bounds the queue: past that Linux
+    /// drops entries but still fails the next send, which empties it here.
+    pub fn read(socket: &UdpSocket) -> Reports {
+        let mut reports = Reports::None;
+        while let Some(error) = next(socket) {
+            if error.ee_origin != libc::SO_EE_ORIGIN_ICMP {
+                continue;
+            }
+            let gone = error.ee_type == ICMP_DEST_UNREACH && error.ee_code != ICMP_FRAG_NEEDED;
+            if gone {
+                reports =
+                    Reports::ReceiverGone(io::Error::from_raw_os_error(error.ee_errno as i32));
+            } else if matches!(reports, Reports::None) {
+                reports = Reports::OtherOnly;
+            }
+        }
+        reports
+    }
+
+    fn next(socket: &UdpSocket) -> Option<libc::sock_extended_err> {
+        // Room for the error and the offender's address; u64 aligns the headers.
+        let mut control = [0u64; 16];
+        // SAFETY: an all-zero msghdr is valid: null pointers and zero lengths.
+        let mut message: libc::msghdr = unsafe { std::mem::zeroed() };
+        loop {
+            message.msg_control = control.as_mut_ptr().cast();
+            message.msg_controllen = std::mem::size_of_val(&control) as _;
+            // SAFETY: message points at the live control buffer and takes no
+            // payload, so the kernel writes only to the two of them.
+            let result = unsafe {
+                libc::recvmsg(
+                    socket.as_raw_fd(),
+                    &mut message,
+                    libc::MSG_ERRQUEUE | libc::MSG_DONTWAIT,
+                )
+            };
+            if result >= 0 {
+                break;
+            }
+            if io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
+                return None;
+            }
+        }
+        // SAFETY: the kernel filled control with msg_controllen bytes of whole
+        // headers, which the CMSG macros walk. An IP_RECVERR header's data
+        // starts with a sock_extended_err, read unaligned.
+        unsafe {
+            let mut header = libc::CMSG_FIRSTHDR(&message);
+            while !header.is_null() {
+                if (*header).cmsg_level == libc::IPPROTO_IP
+                    && (*header).cmsg_type == libc::IP_RECVERR
+                {
+                    return Some(std::ptr::read_unaligned(libc::CMSG_DATA(header).cast()));
+                }
+                header = libc::CMSG_NXTHDR(&message, header);
+            }
+        }
+        None
     }
 }
 
@@ -208,18 +418,11 @@ impl SocketTransport {
                 "invalid batch size",
             ));
         }
-        let receiver = |address| -> io::Result<ReceiverSocket> {
-            Ok(ReceiverSocket {
-                socket: open_socket()?,
-                address,
-                connected: Cell::new(false),
-            })
-        };
         let (receiver, groups) = match destinations {
             Destinations::Groups => (None, Some(open_socket()?)),
-            Destinations::Receiver(address) => (Some(receiver(address)?), None),
+            Destinations::Receiver(address) => (Some(ReceiverSocket::open(address)?), None),
             Destinations::ReceiverAndGroups(address) => {
-                (Some(receiver(address)?), Some(open_socket()?))
+                (Some(ReceiverSocket::open(address)?), Some(open_socket()?))
             }
         };
         Ok(Self {
@@ -377,7 +580,7 @@ impl DatagramTransport for SocketTransport {
         }
         // Only a batch to the receiver takes its report: a batch to the groups
         // (E1.31 discovery) may have its errors dropped, and the report with them.
-        #[cfg(windows)]
+        #[cfg(any(target_os = "linux", windows))]
         if let Some(receiver) = &self.receiver
             && packets.iter().any(|p| p.destination == receiver.address)
         {
@@ -402,21 +605,35 @@ impl DatagramTransport for SocketTransport {
                     .iter()
                     .take_while(|p| self.to_receiver(p.destination) == self.to_receiver(first))
                     .count();
+                let send_one = || {
+                    let p = &packets[offset];
+                    let written = match route {
+                        Route::Receiver(socket) => socket.send(p.bytes),
+                        Route::Groups(socket) => socket.send_to(p.bytes, p.destination),
+                    }
+                    .map_err(refused_not_reset)?;
+                    complete_datagram(written, p.bytes.len())
+                };
                 #[cfg(target_os = "linux")]
-                if self.batched {
-                    return self
-                        .linux_batch(route, &packets[offset..offset + run])
-                        .map_err(refused_not_reset);
+                {
+                    let (result, submitted) = if self.batched {
+                        let run = &packets[offset..offset + run];
+                        (self.linux_batch(route, run), run.len())
+                    } else {
+                        (send_one(), 1)
+                    };
+                    match (route, &self.receiver) {
+                        (Route::Receiver(_), Some(receiver)) => {
+                            receiver.settle(result, submitted, offset > 0)
+                        }
+                        _ => result,
+                    }
                 }
                 #[cfg(not(target_os = "linux"))]
-                let _ = run;
-                let p = &packets[offset];
-                let written = match route {
-                    Route::Receiver(socket) => socket.send(p.bytes),
-                    Route::Groups(socket) => socket.send_to(p.bytes, p.destination),
+                {
+                    let _ = run;
+                    send_one()
                 }
-                .map_err(refused_not_reset)?;
-                complete_datagram(written, p.bytes.len())
             },
             |deadline| match last_socket.get() {
                 Some(socket) => self.wait(socket, deadline),
