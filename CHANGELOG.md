@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1](https://github.com/LedFx/ledfx-senders/compare/v0.6.0...v0.6.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* report an absent host on Linux ([#53](https://github.com/LedFx/ledfx-senders/issues/53)) ([687d295](https://github.com/LedFx/ledfx-senders/commit/687d29562a8341490ff8abda7958fb165042a6ae))
+
 ## [0.6.0](https://github.com/LedFx/ledfx-senders/compare/v0.5.1...v0.6.0) (2026-12-19)
 
 
