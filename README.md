@@ -57,6 +57,15 @@ Art-Net have no one receiver and report neither; unicast E1.31 sends its
 universes and sync over the connected socket, and discovery to its group over a
 second, unconnected one.
 
+On Linux an absent host is reported about every 3 seconds, each time ARP gives
+up on it, and the sends in between succeed: treat one `EHOSTUNREACH` as the host
+being gone, not the next success as its return. A host that goes away while it
+is being streamed to takes longer to report the first time, up to about 50
+seconds with the kernel's default settings, because Linux trusts the address it
+has cached until that expires. Only an ICMP destination unreachable counts as a
+receiver that is gone; an expired TTL, or a datagram that needs fragmenting,
+fails nothing. How macOS and Windows report an absent host has not been measured.
+
 `E131Sender` has two constructors:
 
 - `E131Sender.unicast(layout, destination, *, source_name, port=5568, priority=100,

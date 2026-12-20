@@ -307,3 +307,33 @@ fn groups_socket_never_reports_a_closed_port() {
         }
     }
 }
+
+/// The option also lets in errors and queues them, so only the one socket whose
+/// reports are read has it.
+#[cfg(target_os = "linux")]
+#[test]
+fn only_the_receiver_socket_asks_for_extended_errors() {
+    use std::os::fd::AsRawFd;
+    let extended_errors = |socket: &UdpSocket| {
+        let mut value: libc::c_int = -1;
+        let mut length = std::mem::size_of_val(&value) as libc::socklen_t;
+        // SAFETY: value and length are live and describe each other.
+        let result = unsafe {
+            libc::getsockopt(
+                socket.as_raw_fd(),
+                libc::IPPROTO_IP,
+                libc::IP_RECVERR,
+                (&raw mut value).cast(),
+                &mut length,
+            )
+        };
+        assert_eq!(result, 0);
+        value
+    };
+    let receiver = "127.0.0.1:5568".parse().unwrap();
+    let both = SocketTransport::new(Destinations::ReceiverAndGroups(receiver), true, 64).unwrap();
+    assert_eq!(extended_errors(&both.receiver.unwrap().socket), 1);
+    assert_eq!(extended_errors(&both.groups.unwrap()), 0);
+    let groups = SocketTransport::new(Destinations::Groups, true, 64).unwrap();
+    assert_eq!(extended_errors(&groups.groups.unwrap()), 0);
+}
