@@ -32,6 +32,7 @@ class Engine:
         destinations: Sequence[SocketDestination],
         sync: bytes,
         discovery: Sequence[bytes],
+        broadcast: bool = False,
     ) -> None: ...
     @staticmethod
     def _test_engine(
@@ -45,7 +46,9 @@ class Engine:
         backend: str = "batched",
         batch_size: int = 64,
         override_destination: SocketDestination | None = None,
+        broadcast: bool = False,
     ) -> Engine: ...
+    def _test_broadcast(self) -> bool: ...
     def _test_hold_lock(self, gate: _TestLockGate) -> None: ...
     def _test_loopback_multicast(self) -> None: ...
     def send(self, frame: object, now: float) -> None:

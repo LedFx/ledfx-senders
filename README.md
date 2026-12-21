@@ -52,8 +52,8 @@ host or network cannot be reached. The OS reports each on a later send than the
 one that found the receiver gone, and once: the first send after the receiver
 is back succeeds. Windows reports a closed port as `WSAECONNRESET` on a
 receive, not a send, so the senders receive what is waiting before each send and
-raise it as `ConnectionRefusedError` too. Multicast E1.31 and broadcast
-Art-Net have no one receiver and report neither; unicast E1.31 sends its
+raise it as `ConnectionRefusedError` too. Multicast E1.31, and broadcast E1.31
+and Art-Net, have no one receiver and report neither; unicast E1.31 sends its
 universes and sync over the connected socket, and discovery to its group over a
 second, unconnected one.
 
@@ -66,26 +66,31 @@ has cached until that expires. Only an ICMP destination unreachable counts as a
 receiver that is gone; an expired TTL, or a datagram that needs fragmenting,
 fails nothing. How macOS and Windows report an absent host has not been measured.
 
-`E131Sender` has two constructors:
+`E131Sender` has three constructors:
 
 - `E131Sender.unicast(layout, destination, *, source_name, port=5568, priority=100,
   cid=None, sync_universe=63999, clock=time.monotonic)` sends every universe to
   one receiver. A multicast group address, or the string `"multicast"`, raises
   `ValueError`.
+- `E131Sender.broadcast(layout, destination, *, source_name, port=5568, ...)`, with
+  the same options, sends every universe to an IPv4 broadcast address, such as
+  192.0.2.255. Broadcast has to be asked for: `unicast` to such an address
+  raises `PermissionError` on the first send.
 - `E131Sender.multicast(layout, *, source_name, priority=100, cid=None,
   sync_universe=63999, clock=time.monotonic)` sends each universe to its own
   group, 239.255.<high byte>.<low byte>. `e131_packet.multicast_address(universe)`
   returns that group as an `IPv4Address`.
 
 A unicast sender sends each frame's synchronization packet to its receiver, on
-the data's connected socket, and a multicast sender sends it to the sync
-universe's group. Both send universe discovery to its multicast group,
-239.255.250.214, on port 5568. Neither raises for a send that is not frame data:
-discovery that cannot go out, as from a host with no route to the multicast
-groups, and a multicast sync that cannot, are counted and skipped. Data that
-cannot go out still raises. Each builds an `E131Destinations` (from `ledfx_senders.e131`)
+the data's connected socket, a broadcast sender sends it to its broadcast
+address, and a multicast sender sends it to the sync universe's group. All three
+send universe discovery to its multicast group, 239.255.250.214, on port 5568.
+None raises for a send that is not frame data: discovery that cannot go out, as
+from a host with no route to the multicast groups, and a multicast sync that
+cannot, are counted and skipped. Data that cannot go out still raises. Each builds an `E131Destinations` (from `ledfx_senders.e131`)
 and passes it to `E131Sender(layout, destinations, *, source_name, ...)`. Its own
-`E131Destinations.unicast(destination, port=5568)` and `E131Destinations.multicast()`
+`E131Destinations.unicast(destination, port=5568)`,
+`E131Destinations.broadcast(destination, port=5568)` and `E131Destinations.multicast()`
 make the same checks, and a group address is refused however one is built.
 
 `ChannelLayout` counts channels, not RGB pixels. `send` owns a snapshot before

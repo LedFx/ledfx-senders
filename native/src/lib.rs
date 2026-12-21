@@ -74,11 +74,18 @@ pub struct Engine {
 /// The sockets an E1.31 engine needs. Unicast sends every universe and its
 /// sync to one receiver, which its socket connects to; only discovery, which
 /// is multicast by definition, still goes to its group, over a second socket.
-/// Multicast has no one receiver. A loopback override takes discovery too, so
-/// everything goes to the one receiver.
-fn e131_destinations(universes: &[SocketAddrV4], remap: Option<SocketAddrV4>) -> Destinations {
+/// Multicast and a broadcast have no one receiver. A loopback override takes
+/// discovery too, so everything goes to the one receiver.
+fn e131_destinations(
+    universes: &[SocketAddrV4],
+    remap: Option<SocketAddrV4>,
+    broadcast: bool,
+) -> Destinations {
     if let Some(receiver) = remap {
         return Destinations::Receiver(receiver);
+    }
+    if broadcast {
+        return Destinations::Groups;
     }
     match unicast_receiver(universes) {
         Some(receiver) => Destinations::ReceiverAndGroups(receiver),
@@ -94,6 +101,7 @@ fn construct(
     destinations: Vec<SocketDestination>,
     sync: Vec<u8>,
     discovery: Vec<Vec<u8>>,
+    broadcast: bool,
     mode: &str,
     backend: &str,
     batch_size: usize,
@@ -121,14 +129,16 @@ fn construct(
         return Err(PyValueError::new_err("invalid backend"));
     }
     let transport = match mode {
-        "socket" => Transport::Socket(
-            SocketTransport::new(
-                e131_destinations(&destinations, remap),
+        "socket" => {
+            let socket = SocketTransport::new(
+                e131_destinations(&destinations, remap, broadcast),
                 backend == "batched",
                 batch_size,
             )
-            .map_err(os_error)?,
-        ),
+            .map_err(os_error)?;
+            socket.set_broadcast(broadcast).map_err(os_error)?;
+            Transport::Socket(socket)
+        }
         "capture" | "discard" => Transport::Memory(MemoryTransport {
             capture: mode == "capture",
             packets: Vec::new(),
@@ -175,7 +185,19 @@ impl Engine {
         }
     }
 
+    fn _test_broadcast(&self, py: Python<'_>) -> PyResult<bool> {
+        let sender = self
+            .inner
+            .lock_py_attached(py)
+            .map_err(|_| PyOSError::new_err("engine lock poisoned"))?;
+        match &sender.transport {
+            Transport::Socket(transport) => transport.broadcast().map_err(PyOSError::new_err),
+            _ => Err(PyValueError::new_err("requires socket transport")),
+        }
+    }
+
     #[new]
+    #[pyo3(signature=(templates,spans,count,destinations,sync,discovery,broadcast=false))]
     fn new(
         templates: Vec<Vec<u8>>,
         spans: Vec<crate::buffer::Span>,
@@ -183,6 +205,7 @@ impl Engine {
         destinations: Vec<SocketDestination>,
         sync: Vec<u8>,
         discovery: Vec<Vec<u8>>,
+        broadcast: bool,
     ) -> PyResult<Self> {
         construct(
             templates,
@@ -191,6 +214,7 @@ impl Engine {
             destinations,
             sync,
             discovery,
+            broadcast,
             "socket",
             "batched",
             64,
@@ -198,7 +222,7 @@ impl Engine {
         )
     }
     #[staticmethod]
-    #[pyo3(signature=(templates,spans,count,destinations,sync,discovery,mode,backend="batched",batch_size=64,override_destination=None))]
+    #[pyo3(signature=(templates,spans,count,destinations,sync,discovery,mode,backend="batched",batch_size=64,override_destination=None,broadcast=false))]
     // Explicit internal construction controls are intentionally keyword-visible.
     #[allow(clippy::too_many_arguments)]
     fn _test_engine(
@@ -212,6 +236,7 @@ impl Engine {
         backend: &str,
         batch_size: usize,
         override_destination: Option<SocketDestination>,
+        broadcast: bool,
     ) -> PyResult<Self> {
         construct(
             templates,
@@ -220,6 +245,7 @@ impl Engine {
             destinations,
             sync,
             discovery,
+            broadcast,
             mode,
             backend,
             batch_size,
