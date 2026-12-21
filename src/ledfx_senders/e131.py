@@ -26,14 +26,18 @@ _LOGGER = logging.getLogger(__name__)
 class E131Destinations:
     """Where an E131Sender sends its universes.
 
-    Build one with unicast(), for one receiver, or multicast(), for each
-    universe's own group. receiver is None for multicast.
+    Build one with unicast(), for one receiver, broadcast(), for every host of a
+    network, or multicast(), for each universe's own group. receiver is None for
+    multicast, and is_broadcast says that receiver is a broadcast address.
     """
 
     receiver: tuple[IPv4Address | IPv6Address, int] | None
+    is_broadcast: bool = False
 
     def __post_init__(self) -> None:
         if self.receiver is None:
+            if self.is_broadcast:
+                raise ValueError("a broadcast needs its address")
             return
         address, port = self.receiver
         _integer(port, "port", 1, 65535)
@@ -60,6 +64,13 @@ class E131Destinations:
             else ip_address(socket.gethostbyname(destination))
         )
         return cls((address, port))
+
+    @classmethod
+    def broadcast(
+        cls, destination: str | IPv4Address, port: int = DEFAULT_PORT
+    ) -> Self:
+        """Every universe to a broadcast address, such as 192.0.2.255."""
+        return cls((IPv4Address(destination), port), is_broadcast=True)
 
     @classmethod
     def multicast(cls) -> Self:
@@ -119,15 +130,15 @@ def _engine_arguments(
     )
 
 
-def _socket_engine(arguments: _EngineArguments) -> _e131.Engine:
-    return _e131.Engine(*arguments)
+def _socket_engine(arguments: _EngineArguments, broadcast: bool) -> _e131.Engine:
+    return _e131.Engine(*arguments, broadcast=broadcast)
 
 
 class E131Sender:
-    """E1.31 output to one receiver, or to each universe's multicast group.
+    """E1.31 output to one receiver, a broadcast address, or multicast groups.
 
-    E131Sender.unicast() and E131Sender.multicast() build the destinations and
-    the sender together.
+    E131Sender.unicast(), E131Sender.broadcast() and E131Sender.multicast()
+    build the destinations and the sender together.
     """
 
     def __init__(
@@ -140,7 +151,7 @@ class E131Sender:
         cid: UUID | None = None,
         sync_universe: int = 63999,
         clock: Callable[[], float] = time.monotonic,
-        _open_engine: Callable[[_EngineArguments], _e131.Engine] = _socket_engine,
+        _open_engine: Callable[[_EngineArguments, bool], _e131.Engine] = _socket_engine,
     ) -> None:
         if not isinstance(destinations, E131Destinations):
             raise TypeError(
@@ -152,7 +163,8 @@ class E131Sender:
         self._engine = _open_engine(
             _engine_arguments(
                 layout, destinations, source_name, priority, cid, sync_universe
-            )
+            ),
+            destinations.is_broadcast,
         )
 
     @classmethod
@@ -172,6 +184,30 @@ class E131Sender:
         return cls(
             layout,
             E131Destinations.unicast(destination, port),
+            source_name=source_name,
+            priority=priority,
+            cid=cid,
+            sync_universe=sync_universe,
+            clock=clock,
+        )
+
+    @classmethod
+    def broadcast(
+        cls,
+        layout: ChannelLayout,
+        destination: str | IPv4Address,
+        *,
+        source_name: str,
+        port: int = DEFAULT_PORT,
+        priority: int = 100,
+        cid: UUID | None = None,
+        sync_universe: int = 63999,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> Self:
+        """Send every universe to a broadcast address, such as 192.0.2.255."""
+        return cls(
+            layout,
+            E131Destinations.broadcast(destination, port),
             source_name=source_name,
             priority=priority,
             cid=cid,
@@ -217,9 +253,16 @@ class E131Sender:
         sync_universe: int = 63999,
         clock: Callable[[], float] = time.monotonic,
     ) -> Self:
-        def open_test_engine(arguments: _EngineArguments) -> _e131.Engine:
+        def open_test_engine(
+            arguments: _EngineArguments, broadcast: bool
+        ) -> _e131.Engine:
             return _e131.Engine._test_engine(
-                *arguments, mode, backend, batch_size, override_destination
+                *arguments,
+                mode,
+                backend,
+                batch_size,
+                override_destination,
+                broadcast,
             )
 
         return cls(
@@ -236,15 +279,17 @@ class E131Sender:
     def send(self, frame: Frame) -> None:
         """Send one frame, then a sync packet.
 
-        A unicast sender sends the sync to its receiver, a multicast sender to
-        the sync universe's group.
+        A unicast sender sends the sync to its receiver, a broadcast sender to
+        its broadcast address, and a multicast sender to the sync universe's
+        group.
 
         Raises ConnectionRefusedError when the receiver's port is closed, and
         OSError with errno EHOSTUNREACH or ENETUNREACH when its host or network
         cannot be reached. The OS reports these on a later send than the one that
         found the receiver gone, and once each: a send after the receiver is back
-        succeeds. A multicast sender reports neither, and raises OSError only
-        when a universe's data cannot go out: a sync that cannot is skipped.
+        succeeds. A broadcast or multicast sender does not notice a receiver that
+        is gone. It raises OSError when its own host cannot send the data, except
+        that a multicast sync that cannot go out is skipped.
         """
         now = self._clock()
         self._engine.send(normalize_frame(frame, self.layout.channel_count), now)
@@ -253,7 +298,7 @@ class E131Sender:
         """Send discovery, and refresh the last frame when it is due.
 
         Raises the errors send() raises for the refresh. Discovery, which goes
-        to its multicast group even from a unicast sender, never raises: one
+        to its multicast group whatever the destination, never raises: one
         that cannot go out, as from a host with no multicast route, is skipped
         until the next is due.
         """
