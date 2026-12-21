@@ -361,8 +361,11 @@ pub(crate) fn fill_hue_rgb(out: &mut [u8], rgb: &[u8]) {
 }
 
 fn pack_govee(rgb: &[u8], count: usize, stretch: bool) -> Vec<u8> {
+    // What follows the command 0xb0, without the checksum: stretch, count, colours.
+    let [length_high, length_low] = ((2 + rgb.len()) as u16).to_be_bytes();
     let mut raw = Vec::with_capacity(7 + rgb.len());
-    raw.extend_from_slice(&[0xbb, 0, 0xfa, 0xb0, u8::from(stretch), count as u8]);
+    raw.extend_from_slice(&[0xbb, length_high, length_low, 0xb0]);
+    raw.extend_from_slice(&[u8::from(stretch), count as u8]);
     raw.extend_from_slice(rgb);
     raw.push(raw.iter().fold(0, |sum, b| sum ^ b));
     let mut out = Vec::with_capacity(64 + raw.len().div_ceil(3) * 4);
