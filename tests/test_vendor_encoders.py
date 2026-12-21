@@ -100,10 +100,19 @@ def test_govee_independent_envelope_checksum(stretch: bool) -> None:
     packet = vendor.encode_govee(np.array([[17, 34, 51]], dtype=np.uint8), stretch)
     body = json.loads(packet)
     raw = base64.b64decode(body["msg"]["data"]["pt"])
-    assert raw[:6] == bytes([187, 0, 250, 176, int(stretch), 1])
+    assert raw[:6] == bytes([187, 0, 5, 176, int(stretch), 1])
     assert raw[6:9] == b"\x11\x22\x33"
-    assert raw[-1] == (240 if not stretch else 241)
+    assert raw[-1] == (15 if not stretch else 14)
     assert packet == json.dumps(body).encode()
+
+
+@pytest.mark.parametrize("segments", [1, 4, 10, 84, 85, 255])
+def test_govee_writes_the_length_of_what_follows_the_command(segments: int) -> None:
+    packet = vendor.encode_govee(np.zeros((segments, 3), dtype=np.uint8), False)
+    raw = base64.b64decode(json.loads(packet)["msg"]["data"]["pt"])
+    after_the_command = raw[4:-1]
+    assert int.from_bytes(raw[1:3], "big") == len(after_the_command)
+    assert len(after_the_command) == 2 + 3 * segments
 
 
 @pytest.mark.parametrize(

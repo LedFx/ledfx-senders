@@ -469,9 +469,10 @@ Adalight supports 1..65536 pixels and writes N-1 in its count field, as decoded 
 This corrects LedFx's former N header. OpenRGB supports 1..65535 pixels and u32
 device IDs. Explicit little-endian UPDATELEDS fields match the current v3 session
 and supported little-endian fleet; upstream native memcpy does not establish a
-cross-endian protocol guarantee. Govee supports 1..255 segments with LedFx's
-existing reverse-engineered BB00FAB0/XOR/base64/JSON representation. Encode speed
-is not serial baud rate, encrypted-session throughput or physical-device FPS.
+cross-endian protocol guarantee. Govee supports 1..255 segments in the
+reverse-engineered BB/length/B0/XOR/base64/JSON representation; the length is
+big-endian u16 and counts the bytes between B0 and the checksum. Encode speed is
+not serial baud rate, encrypted-session throughput or physical-device FPS.
 
 `ledfx_senders.NanoleafSender(destination=..., port=..., version=...,
 panel_ids=(...))` owns UDP output and provides `send(frame)` and `close()`.
