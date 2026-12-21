@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.7.0](https://github.com/LedFx/ledfx-senders/compare/v0.6.1...v0.7.0) (2026-12-21)
+
+
+### Features
+
+* **e131:** send to a broadcast address ([#58](https://github.com/LedFx/ledfx-senders/issues/58)) ([f440d7f](https://github.com/LedFx/ledfx-senders/commit/f440d7f0c27e7afa0799fda61804168c352559eb))
+
+
+### Bug Fixes
+
+* **govee:** write the real length into a frame ([#57](https://github.com/LedFx/ledfx-senders/issues/57)) ([43c932c](https://github.com/LedFx/ledfx-senders/commit/43c932c4c84db4ee5b54f919e430ac47fc825d53))
+
 ## [0.6.1](https://github.com/LedFx/ledfx-senders/compare/v0.6.0...v0.6.1) (2026-12-20)
 
 
