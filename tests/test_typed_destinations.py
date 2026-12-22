@@ -11,6 +11,7 @@ from ledfx_senders import (
     DDPSender,
     E131Sender,
     HueSender,
+    LifxSender,
     NanoleafSender,
     OPCSender,
     OSCSender,
@@ -66,6 +67,14 @@ UDP_SENDERS: dict[str, Constructor] = {
         port=60222,
         version=1,
         panel_ids=(7,),
+    ),
+    "lifx": lambda destination: LifxSender(
+        destination=destination,  # type: ignore[arg-type]
+        serial=bytes(6),
+        source=2,
+        tile_size=None,
+        pixel_count=1,
+        source_pixels=(0,),
     ),
     "twinkly": lambda destination: TwinklySender(
         destination=destination,  # type: ignore[arg-type]
@@ -125,6 +134,15 @@ NATIVE_ENGINES: dict[str, Constructor] = {
         destination,  # type: ignore[arg-type]
         1,
         (7,),
+        "capture",
+    ),
+    "LifxEngine": lambda destination: _native.LifxEngine(
+        destination,  # type: ignore[arg-type]
+        bytes(6),
+        2,
+        None,
+        1,
+        (0,),
         "capture",
     ),
     "TwinklyEngine": lambda destination: _native.TwinklyEngine(

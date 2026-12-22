@@ -22,9 +22,9 @@ finally:
 own shape, numeric validation and conversion rules.
 
 Import sender classes from the package root: `ArtNetSender`, `DDPSender`,
-`E131Sender`, `NanoleafSender`, `OPCSender`, `OSCSender`, `TwinklySender`, and
-`UDPRealtimeSender`. Each implementation lives in its protocol module: `artnet`,
-`ddp`, `e131`, `nanoleaf`, `opc`, `osc`, `twinkly`, or `udp_realtime`. Shared frame typing lives in
+`E131Sender`, `LifxSender`, `NanoleafSender`, `OPCSender`, `OSCSender`,
+`TwinklySender`, and `UDPRealtimeSender`. Each implementation lives in its
+protocol module: `artnet`, `ddp`, `e131`, `lifx`, `nanoleaf`, `opc`, `osc`, `twinkly`, or `udp_realtime`. Shared frame typing lives in
 `frames`; private helpers hold shared sender mechanics and scalar validation.
 The former `packet_senders` module retains compatibility exports for its five
 sender classes. Import E1.31 `ChannelLayout` from `ledfx_senders.e131`;
@@ -34,7 +34,7 @@ Every sender's `destination` is a `str` or an `ipaddress.IPv4Address` or
 `IPv6Address`. The UDP senders look a string up with `socket.gethostbyname`, so
 a host name or IPv4 literal works. An address object needs no lookup: the native
 engine converts it directly. The UDP senders (E1.31, DDP, OPC, Art-Net, OSC, UDP
-realtime, Nanoleaf and Twinkly) send over IPv4 only, so an `IPv6Address` raises
+realtime, Nanoleaf, Twinkly and LIFX) send over IPv4 only, so an `IPv6Address` raises
 `ValueError` when the sender is constructed. `HueSender` works over both.
 
 ```python
@@ -474,6 +474,48 @@ and noticing that somebody else took the light stay with the caller. Version 3
 RGB datagrams match a published capture of a real 750 LED tree byte for byte, and
 the RGBW order a published trace. Versions 1 and 2 follow the published
 description only.
+
+## LIFX
+
+`LifxSender` sends frames to one LIFX strip or tile device over UDP:
+
+```python
+from ledfx_senders import LifxSender
+
+sender = LifxSender(
+    destination="192.0.2.10",
+    serial=bytes.fromhex("d073d5010203"),
+    source=0x12345678,  # any number above 1, chosen at random
+    tile_size=(8, 8),  # or None for a strip
+    pixel_count=128,  # pixels in each frame
+    source_pixels=tuple(range(128)),  # for each LED, its pixel in the frame
+)
+if not sender.send(bytes(128 * 3)):
+    print("The light is behind: this frame was dropped.")
+sender.close()
+```
+
+`source_pixels` lists the LEDs in the light's own order, tile by tile and row by
+row. It may name a pixel twice and leave pixels out, and `None` keeps an LED dark.
+So a chain of turned tiles needs no other step. Frames are ndarrays of shape
+`(pixel_count, 3)` or contiguous unsigned bytes. Finite levels clamp to 0-255 and
+truncate; a nonfinite level raises `ValueError`. They go out as hue, saturation and
+brightness at 3500 kelvin, without a fade.
+
+A strip gets `SetExtendedColorZones`, 82 zones each, and must support it. A tile of
+up to 64 pixels gets one `Set64`. A larger one, such as a Ceiling, is drawn out of
+sight in several and shown by `CopyFrameBuffer`. All tiles of a chain have the same
+size. A frame has one 200 ms deadline.
+
+The light acknowledges one packet of each frame. While two frames of the last
+second wait for that, `send` drops the frame and returns `False`, so a light that
+falls behind shows the newest frame instead of a queue of old ones, and one that
+never answers gets two frames a second.
+
+These are the packets and the pace of [lifx-async](https://github.com/Djelibeybi/lifx-async)
+7.11.2; the tests compare them with recorded ones, and every RGB colour with the
+formula LedFx used before. Finding the light, its power and its layout, and single
+bulbs, stay with the caller.
 
 ## Vendor encoders and Nanoleaf
 

@@ -217,6 +217,49 @@ print(json.dumps({{"outcomes": outcomes, "frames": frames}}))
     ]
 
 
+@pytest.mark.parametrize(
+    "kind,code,expected",
+    [
+        pytest.param(3, 1, errno.EHOSTUNREACH, id="host-unreachable"),
+        pytest.param(3, 3, errno.ECONNREFUSED, id="port-unreachable"),
+        pytest.param(3, 4, None, id="fragmentation-needed"),
+        pytest.param(11, 0, None, id="time-exceeded"),
+    ],
+)
+def test_a_sender_that_reads_answers_tells_these_errors_apart_too(
+    kind: int, code: int, expected: int | None
+) -> None:
+    result = run_in_network_namespace(
+        _FORGED
+        + f"""
+from ledfx_senders import LifxSender
+
+sender = LifxSender(
+    destination="127.0.0.1", port=port, serial=bytes(6), source=2,
+    tile_size=None, pixel_count=1, source_pixels=(0,),
+)
+sender.send(bytes(3))
+source_port = receiver.recvfrom(2048)[1][1]
+for _ in range(3):
+    raw.sendto(icmp(source_port, {kind}, {code}), ("127.0.0.1", 0))
+outcomes = []
+for _ in range(4):
+    try:
+        outcomes.append(sender.send(bytes(3)))
+    except OSError as error:
+        outcomes.append(error.errno)
+print(json.dumps({{"outcomes": outcomes}}))
+"""
+    )
+    # Two frames may wait for the light's answer, which it never gives here. Once
+    # it is reported gone, the frames before that count no more.
+    assert result["outcomes"] == (
+        [True, False, False, False]
+        if expected is None
+        else [expected, True, True, False]
+    )
+
+
 @pytest.mark.parametrize("backend", ["portable", "batched"])
 def test_errors_during_a_batch_never_split_or_repeat_a_frame(backend: str) -> None:
     result = run_in_network_namespace(

@@ -237,6 +237,30 @@ class TwinklyEngine:
     def captures(self) -> list[tuple[bytes, str]]: ...
     def _test_hold_lock(self, gate: _TestLockGate) -> None: ...
 
+class LifxEngine:
+    def __init__(
+        self,
+        destination: SocketDestination,
+        serial: bytes,
+        source: int,
+        tile_size: tuple[int, int] | None,
+        pixel_count: int,
+        source_pixels: tuple[int | None, ...],
+        mode: str = "socket",
+    ) -> None: ...
+    def send(self, frame: object, kind: int) -> bool:
+        """Send one frame, or drop it and return False if the light is behind.
+
+        Raises ConnectionRefusedError when the receiver's port is closed, and
+        OSError with errno EHOSTUNREACH or ENETUNREACH when its host or network
+        cannot be reached.
+        """
+    def close(self) -> None: ...
+    @property
+    def closed(self) -> bool: ...
+    def captures(self) -> list[tuple[bytes, str]]: ...
+    def _test_hold_lock(self, gate: _TestLockGate) -> None: ...
+
 class RGBGather:
     def __init__(self, indices: tuple[int, ...]) -> None: ...
     def encode(self, frame: object, kind: int) -> bytes: ...
