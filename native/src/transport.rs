@@ -3,7 +3,10 @@ use pyo3::{PyErr, exceptions::PyOSError};
 use std::cell::Cell;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+/// How long the datagrams of one frame may take to go out.
+const FRAME_TIMEOUT: Duration = Duration::from_millis(200);
 
 pub struct Datagram<'a> {
     pub bytes: &'a [u8],
@@ -13,6 +16,26 @@ pub trait DatagramTransport: Send {
     /// Errors accept zero; a failure after progress returns the accepted prefix,
     /// except an unreachable receiver, which this batch or the next reports.
     fn send_batch(&mut self, packets: &[Datagram<'_>], deadline: Instant) -> io::Result<usize>;
+    /// Hand every datagram the receiver has sent to `each`, without waiting.
+    /// An error is the OS's report that the receiver is gone.
+    fn receive(&mut self, _each: &mut dyn FnMut(&[u8])) -> io::Result<()> {
+        Ok(())
+    }
+    /// Send every packet of one frame to the receiver, or fail.
+    fn send_frame(&mut self, packets: &[Vec<u8>], destination: SocketAddrV4) -> io::Result<()> {
+        let datagrams: Vec<Datagram<'_>> = packets
+            .iter()
+            .map(|bytes| Datagram { bytes, destination })
+            .collect();
+        let accepted = self.send_batch(&datagrams, Instant::now() + FRAME_TIMEOUT)?;
+        if accepted < datagrams.len() {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "frame not completely accepted",
+            ));
+        }
+        Ok(())
+    }
     fn close(&mut self);
 }
 
@@ -36,6 +59,9 @@ struct ReceiverSocket {
     socket: UdpSocket,
     address: SocketAddrV4,
     connected: Cell<bool>,
+    /// Whether the sender reads what the receiver answers (`receive`).
+    #[cfg(windows)]
+    answers_read: Cell<bool>,
     /// A report that arrived part way through a batch, for the next one to raise.
     #[cfg(target_os = "linux")]
     reported: Cell<Option<io::Error>>,
@@ -52,6 +78,8 @@ impl ReceiverSocket {
             socket,
             address,
             connected: Cell::new(false),
+            #[cfg(windows)]
+            answers_read: Cell::new(false),
             #[cfg(target_os = "linux")]
             reported: Cell::new(None),
             #[cfg(target_os = "linux")]
@@ -65,6 +93,56 @@ impl ReceiverSocket {
             self.connected.set(true);
         }
         Ok(&self.socket)
+    }
+
+    /// Take every datagram and every report that is waiting. All reports are
+    /// taken, so none is left for after the receiver is back.
+    fn receive(&self, each: &mut dyn FnMut(&[u8])) -> io::Result<()> {
+        #[cfg(windows)]
+        self.answers_read.set(true);
+        #[cfg(target_os = "linux")]
+        self.take_reported_error()?;
+        self.read_waiting(each)
+    }
+
+    fn read_waiting(&self, each: &mut dyn FnMut(&[u8])) -> io::Result<()> {
+        if !self.connected.get() {
+            return Ok(());
+        }
+        let mut gone = None;
+        let mut datagram = [0u8; 2048];
+        for _ in 0..64 {
+            match self.socket.recv(&mut datagram) {
+                Ok(size) => each(&datagram[..size]),
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                Err(error) => {
+                    if let Some(error) = self.receiver_gone(error) {
+                        gone.get_or_insert(error);
+                    }
+                }
+            }
+        }
+        gone.map_or(Ok(()), Err)
+    }
+
+    /// What a failed read says about the receiver, if it says it is gone. Linux
+    /// fails a read for any ICMP error, and only its queue tells them apart.
+    #[cfg(target_os = "linux")]
+    fn receiver_gone(&self, _: io::Error) -> Option<io::Error> {
+        match linux_errors::read(&self.socket) {
+            linux_errors::Reports::ReceiverGone(error) => Some(error),
+            _ => None,
+        }
+    }
+    #[cfg(windows)]
+    fn receiver_gone(&self, error: io::Error) -> Option<io::Error> {
+        // A datagram larger than the buffer says nothing about the receiver.
+        const WSAEMSGSIZE: i32 = 10040;
+        (error.raw_os_error() != Some(WSAEMSGSIZE)).then(|| refused_not_reset(error))
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
+    fn receiver_gone(&self, error: io::Error) -> Option<io::Error> {
+        unreachable(&error).then_some(error)
     }
 
     /// Raise the report the last batch kept. Whatever was queued since tells of
@@ -158,31 +236,13 @@ impl ReceiverSocket {
     /// Windows reports a receiver's ICMP port-unreachable on the socket's next
     /// receive, as WSAECONNRESET, where Linux and macOS report it on the next
     /// send. Receive what is waiting before sending, so the send reports it.
-    /// Every report waiting is taken, so none is left for after the receiver
-    /// is back. Nothing reads the receiver's own datagrams: they are dropped.
+    /// Unless the sender reads the receiver's own datagrams, they are dropped.
     #[cfg(windows)]
     fn take_reported_error(&self) -> io::Result<()> {
-        const WSAEMSGSIZE: i32 = 10040;
-        if !self.connected.get() {
+        if self.answers_read.get() {
             return Ok(());
         }
-        let mut reported = None;
-        let mut datagram = [0u8; 2048];
-        for _ in 0..64 {
-            match self.socket.recv(&mut datagram) {
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
-                // A datagram larger than the buffer, dropped like the rest.
-                Err(error) if error.raw_os_error() == Some(WSAEMSGSIZE) => {}
-                Err(error) => {
-                    reported.get_or_insert(error);
-                }
-                Ok(_) => {}
-            }
-        }
-        match reported {
-            Some(error) => Err(refused_not_reset(error)),
-            None => Ok(()),
-        }
+        self.read_waiting(&mut |_| {})
     }
 }
 
@@ -640,6 +700,13 @@ impl DatagramTransport for SocketTransport {
                 None => Err(io::Error::new(io::ErrorKind::NotConnected, "closed socket")),
             },
         )
+    }
+
+    fn receive(&mut self, each: &mut dyn FnMut(&[u8])) -> io::Result<()> {
+        match &self.receiver {
+            Some(receiver) => receiver.receive(each),
+            None => Ok(()),
+        }
     }
 
     fn close(&mut self) {

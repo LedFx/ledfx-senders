@@ -42,6 +42,12 @@ impl DatagramTransport for Transport {
             Self::Memory(t) => t.send_batch(p, d),
         }
     }
+    fn receive(&mut self, each: &mut dyn FnMut(&[u8])) -> io::Result<()> {
+        match self {
+            Self::Socket(t) => t.receive(each),
+            Self::Memory(t) => t.receive(each),
+        }
+    }
     fn close(&mut self) {
         match self {
             Self::Socket(t) => t.close(),
