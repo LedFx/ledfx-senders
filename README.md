@@ -22,9 +22,9 @@ finally:
 own shape, numeric validation and conversion rules.
 
 Import sender classes from the package root: `ArtNetSender`, `DDPSender`,
-`E131Sender`, `NanoleafSender`, `OPCSender`, `OSCSender`, and `UDPRealtimeSender`.
-Each implementation lives in its protocol module: `artnet`, `ddp`, `e131`,
-`nanoleaf`, `opc`, `osc`, or `udp_realtime`. Shared frame typing lives in
+`E131Sender`, `NanoleafSender`, `OPCSender`, `OSCSender`, `TwinklySender`, and
+`UDPRealtimeSender`. Each implementation lives in its protocol module: `artnet`,
+`ddp`, `e131`, `nanoleaf`, `opc`, `osc`, `twinkly`, or `udp_realtime`. Shared frame typing lives in
 `frames`; private helpers hold shared sender mechanics and scalar validation.
 The former `packet_senders` module retains compatibility exports for its five
 sender classes. Import E1.31 `ChannelLayout` from `ledfx_senders.e131`;
@@ -34,7 +34,7 @@ Every sender's `destination` is a `str` or an `ipaddress.IPv4Address` or
 `IPv6Address`. The UDP senders look a string up with `socket.gethostbyname`, so
 a host name or IPv4 literal works. An address object needs no lookup: the native
 engine converts it directly. The UDP senders (E1.31, DDP, OPC, Art-Net, OSC, UDP
-realtime and Nanoleaf) send over IPv4 only, so an `IPv6Address` raises
+realtime, Nanoleaf and Twinkly) send over IPv4 only, so an `IPv6Address` raises
 `ValueError` when the sender is constructed. `HueSender` works over both.
 
 ```python
@@ -430,6 +430,50 @@ raises `TypeError`, `ValueError` or `OverflowError` as appropriate. The library 
 channels without asserting a physical bridge limit. Independent oracle tests
 are protocol evidence; physical bridge acceptance and sender performance need
 separate measurement.
+
+## Twinkly
+
+`TwinklySender` sends real-time frames to one Twinkly light over UDP:
+
+```python
+from ledfx_senders import TwinklySender
+
+sender = TwinklySender(
+    destination="192.0.2.10",
+    version=3,  # 1, 2 or 3, from the light's generation and firmware
+    token=bytes(8),  # the login's token, decoded from base64
+    pixel_count=300,  # pixels in each frame
+    source_pixels=tuple(range(250)),  # for each LED, its pixel in the frame
+    channel_order=(3, 0, 1, 2),  # W, R, G, B out of an R, G, B, W frame
+)
+sender.send(bytes(300 * 4))
+sender.set_token(bytes(range(8)))  # after a new login, on the same socket
+sender.close()
+```
+
+`source_pixels` lists the LEDs in the light's own order. It may name a pixel
+twice and leave pixels out, so a light whose LEDs are scattered over a picture
+needs no other step. `channel_order` has the frame's channel for each byte of an
+LED, `(0, 1, 2)` for RGB lights and `(3, 0, 1, 2)` for RGBW lights; its length is
+the number of channels in a frame's pixels. Frames are ndarrays of shape
+`(pixel_count, 3)` or `(pixel_count, 4)`, or contiguous unsigned bytes. Finite
+levels clamp to 0-255 and truncate; a nonfinite level raises `ValueError` and
+sends nothing.
+
+The [published protocol](https://xled-docs.readthedocs.io/en/latest/protocol_details.html)
+has three frame versions. Version 1 is for generation I and takes 255 LEDs.
+Version 2 is for generation II up to firmware 2.4.6 and takes what fits one
+datagram: 21832 RGB or 16374 RGBW LEDs. Version 3, from firmware 2.4.14, cuts a
+frame into numbered fragments of 900 bytes, at most 256 of them: 76800 RGB or
+57600 RGBW LEDs. The light shows each fragment as it arrives, so a frame that
+fails part of the way has changed some LEDs. A frame has one 200 ms deadline.
+
+`set_token` waits for a frame being sent, so no frame carries two tokens. The
+token stands in no `repr` and no error. The login, the real-time mode, the pace
+and noticing that somebody else took the light stay with the caller. Version 3
+RGB datagrams match a published capture of a real 750 LED tree byte for byte, and
+the RGBW order a published trace. Versions 1 and 2 follow the published
+description only.
 
 ## Vendor encoders and Nanoleaf
 

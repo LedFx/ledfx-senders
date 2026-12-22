@@ -17,6 +17,7 @@ mod realtime;
 pub mod sender;
 mod test_gate;
 pub mod transport;
+mod twinkly;
 use crate::buffer::Banks;
 use crate::destination::SocketDestination;
 use crate::sender::{Sender, Transport, unicast_receiver};
@@ -47,6 +48,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<realtime::StatefulEngine>()?;
     module.add_class::<test_gate::TestLockGate>()?;
     module.add_class::<nanoleaf::NanoleafEngine>()?;
+    module.add_class::<twinkly::TwinklyEngine>()?;
     module.add_class::<encoders::RGBGather>()?;
     module.add_class::<hue::HueEngine>()?;
     module.add_function(wrap_pyfunction!(engine_info, module)?)?;

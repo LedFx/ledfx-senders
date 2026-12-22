@@ -10,6 +10,7 @@ from ledfx_senders.hue import HueSender
 from ledfx_senders.nanoleaf import NanoleafSender
 from ledfx_senders.opc import OPCSender
 from ledfx_senders.osc import OSCSender
+from ledfx_senders.twinkly import TwinklySender
 from ledfx_senders.udp_realtime import UDPRealtimeSender
 
 __all__ = [
@@ -21,5 +22,6 @@ __all__ = [
     "NanoleafSender",
     "OPCSender",
     "OSCSender",
+    "TwinklySender",
     "UDPRealtimeSender",
 ]

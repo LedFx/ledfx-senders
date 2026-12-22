@@ -23,18 +23,25 @@ Policy = Literal["wrap", "strict", "clip"]
 
 
 def _rgb(frame: Frame, limit: int, policy: Policy) -> tuple[Frame, int, int]:
+    return _pixels(frame, 3, limit, policy)
+
+
+def _pixels(
+    frame: Frame, channels: int, limit: int, policy: Policy
+) -> tuple[Frame, int, int]:
+    """The frame as the engines take it, its numeric kind and its pixel count."""
     if isinstance(frame, (bytes, bytearray, memoryview)):
         view = memoryview(frame)
         if not view.c_contiguous or view.format != "B" or view.itemsize != 1:
             raise ValueError("expected contiguous unsigned bytes")
-        count, tail = divmod(view.nbytes, 3)
+        count, tail = divmod(view.nbytes, channels)
         if tail or not 1 <= count <= limit:
-            raise ValueError("invalid RGB pixel count")
+            raise ValueError("invalid pixel count")
         return frame, 0, count
     if not isinstance(frame, np.ndarray):
-        raise TypeError("expected RGB ndarray or unsigned byte buffer")
-    if frame.ndim != 2 or frame.shape[1] != 3 or not 1 <= len(frame) <= limit:
-        raise ValueError("expected representable RGB shape (N, 3)")
+        raise TypeError("expected pixel ndarray or unsigned byte buffer")
+    if frame.ndim != 2 or frame.shape[1] != channels or not 1 <= len(frame) <= limit:
+        raise ValueError(f"expected representable pixel shape (N, {channels})")
     dtype = frame.dtype
     if dtype.kind not in "buif":
         raise ValueError("unsupported channel dtype")

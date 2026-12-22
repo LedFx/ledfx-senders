@@ -17,6 +17,7 @@ from ledfx_senders import (
     NanoleafSender,
     OPCSender,
     OSCSender,
+    TwinklySender,
     UDPRealtimeSender,
 )
 from ledfx_senders.e131 import ChannelLayout
@@ -102,6 +103,19 @@ def _nanoleaf(port: int) -> Opened:
     return sender, lambda value: sender.send(_frame(value))
 
 
+def _twinkly(port: int) -> Opened:
+    sender = TwinklySender(
+        destination="127.0.0.1",
+        port=port,
+        version=3,
+        token=bytes(8),
+        pixel_count=1,
+        source_pixels=(0,),
+        channel_order=(0, 1, 2),
+    )
+    return sender, lambda value: sender.send(_frame(value))
+
+
 UNICAST: dict[str, Callable[[int], Opened]] = {
     "ddp": _ddp,
     "opc": _opc,
@@ -110,6 +124,7 @@ UNICAST: dict[str, Callable[[int], Opened]] = {
     "osc": _osc,
     "realtime": _realtime,
     "nanoleaf": _nanoleaf,
+    "twinkly": _twinkly,
 }
 
 
