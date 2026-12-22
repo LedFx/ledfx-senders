@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.0](https://github.com/LedFx/ledfx-senders/compare/v0.7.0...v0.8.0) (2026-12-22)
+
+
+### Features
+
+* **lifx:** send frames to LIFX strips and tiles ([#61](https://github.com/LedFx/ledfx-senders/issues/61)) ([f0c0eeb](https://github.com/LedFx/ledfx-senders/commit/f0c0eeb861bcf163d1be5c6432b0e0e413d1e70e))
+* **twinkly:** send real-time frames to Twinkly lights ([#60](https://github.com/LedFx/ledfx-senders/issues/60)) ([0fb70ab](https://github.com/LedFx/ledfx-senders/commit/0fb70abfca6dd3d7d4c6f55a6635cf764734be31))
+
 ## [0.7.0](https://github.com/LedFx/ledfx-senders/compare/v0.6.1...v0.7.0) (2026-12-21)
 
 
