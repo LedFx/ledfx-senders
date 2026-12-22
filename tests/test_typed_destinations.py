@@ -14,6 +14,7 @@ from ledfx_senders import (
     NanoleafSender,
     OPCSender,
     OSCSender,
+    TwinklySender,
     UDPRealtimeSender,
     _native,
 )
@@ -66,6 +67,14 @@ UDP_SENDERS: dict[str, Constructor] = {
         version=1,
         panel_ids=(7,),
     ),
+    "twinkly": lambda destination: TwinklySender(
+        destination=destination,  # type: ignore[arg-type]
+        version=3,
+        token=bytes(8),
+        pixel_count=1,
+        source_pixels=(0,),
+        channel_order=(0, 1, 2),
+    ),
 }
 
 # The native engines take a socket destination: "address:port" as before, or
@@ -116,6 +125,15 @@ NATIVE_ENGINES: dict[str, Constructor] = {
         destination,  # type: ignore[arg-type]
         1,
         (7,),
+        "capture",
+    ),
+    "TwinklyEngine": lambda destination: _native.TwinklyEngine(
+        destination,  # type: ignore[arg-type]
+        3,
+        bytes(8),
+        1,
+        (0,),
+        (0, 1, 2),
         "capture",
     ),
 }

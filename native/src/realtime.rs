@@ -4,9 +4,7 @@ use crate::{
     original::Original,
     osc,
     sender::Transport,
-    transport::{
-        Datagram, DatagramTransport, Destinations, MemoryTransport, SocketTransport, os_error,
-    },
+    transport::{Datagram, DatagramTransport, os_error},
 };
 use pyo3::{
     exceptions::{PyOSError, PyRuntimeError, PyValueError},
@@ -278,21 +276,8 @@ impl StatefulEngine {
         {
             return Err(PyValueError::new_err("invalid transport settings"));
         }
-        let transport = match mode {
-            "socket" => Transport::Socket(
-                SocketTransport::new(
-                    Destinations::Receiver(destination),
-                    backend == "batched",
-                    batch_size,
-                )
-                .map_err(os_error)?,
-            ),
-            "capture" | "discard" => Transport::Memory(MemoryTransport {
-                capture: mode == "capture",
-                packets: Vec::new(),
-            }),
-            _ => return Err(PyValueError::new_err("invalid transport mode")),
-        };
+        let transport =
+            Transport::to_receiver(mode, destination, backend == "batched", batch_size)?;
         Ok(Self {
             count,
             inner: Mutex::new(State {

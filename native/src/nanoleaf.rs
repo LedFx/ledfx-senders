@@ -3,9 +3,7 @@ use crate::{
     buffer::{Banks, NumericPolicy},
     destination::SocketDestination,
     sender::Transport,
-    transport::{
-        Datagram, DatagramTransport, Destinations, MemoryTransport, SocketTransport, os_error,
-    },
+    transport::{Datagram, DatagramTransport, os_error},
 };
 use pyo3::{
     exceptions::{PyRuntimeError, PyValueError},
@@ -119,17 +117,7 @@ impl NanoleafEngine {
         if destination.port() == 0 {
             return Err(PyValueError::new_err("invalid port"));
         }
-        let transport = match mode {
-            "socket" => Transport::Socket(
-                SocketTransport::new(Destinations::Receiver(destination), false, 1)
-                    .map_err(os_error)?,
-            ),
-            "capture" | "discard" => Transport::Memory(MemoryTransport {
-                capture: mode == "capture",
-                packets: Vec::new(),
-            }),
-            _ => return Err(PyValueError::new_err("invalid transport mode")),
-        };
+        let transport = Transport::to_receiver(mode, destination, false, 1)?;
         Ok(Self {
             inner: Mutex::new(State {
                 banks,

@@ -26,6 +26,11 @@ impl Channels {
         }
         self.original.snapshot(py, view, kind, count)
     }
+    #[cfg(test)]
+    pub(crate) fn test_bytes(&mut self, bytes: Vec<u8>) {
+        self.original.bytes = bytes;
+        self.original.kind = 0;
+    }
     pub(crate) fn convert(&mut self, policy: NumericPolicy) -> Result<&[u8], &'static str> {
         let input = &self.original;
         if input.kind == 0 {

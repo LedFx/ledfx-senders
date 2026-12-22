@@ -2,9 +2,7 @@
 use crate::buffer::{Banks, NumericPolicy};
 use crate::destination::SocketDestination;
 use crate::sender::Transport;
-use crate::transport::{
-    Datagram, DatagramTransport, Destinations, MemoryTransport, SocketTransport, os_error,
-};
+use crate::transport::{Datagram, DatagramTransport, os_error};
 use pyo3::{
     exceptions::{PyOSError, PyOverflowError, PyRuntimeError, PyValueError},
     prelude::*,
@@ -155,21 +153,8 @@ impl PacketEngine {
         {
             return Err(PyValueError::new_err("invalid transport settings"));
         }
-        let transport = match mode {
-            "socket" => Transport::Socket(
-                SocketTransport::new(
-                    Destinations::Receiver(destination),
-                    backend == "batched",
-                    batch_size,
-                )
-                .map_err(os_error)?,
-            ),
-            "capture" | "discard" => Transport::Memory(MemoryTransport {
-                capture: mode == "capture",
-                packets: Vec::new(),
-            }),
-            _ => return Err(PyValueError::new_err("invalid transport mode")),
-        };
+        let transport =
+            Transport::to_receiver(mode, destination, backend == "batched", batch_size)?;
         Ok(Self {
             inner: Mutex::new(State {
                 banks,
