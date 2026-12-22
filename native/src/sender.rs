@@ -1,6 +1,9 @@
 //! One synchronous state machine for recording, discard and real UDP backends.
 use crate::buffer::Banks;
-use crate::transport::{Datagram, DatagramTransport, MemoryTransport, SocketTransport};
+use crate::transport::{
+    Datagram, DatagramTransport, Destinations, MemoryTransport, SocketTransport, os_error,
+};
+use pyo3::{PyResult, exceptions::PyValueError};
 use std::{
     io,
     net::{Ipv4Addr, SocketAddrV4},
@@ -10,6 +13,27 @@ use std::{
 pub enum Transport {
     Socket(SocketTransport),
     Memory(MemoryTransport),
+}
+impl Transport {
+    /// A socket connected to one receiver, or memory: "capture" keeps the
+    /// datagrams, "discard" drops them.
+    pub fn to_receiver(
+        mode: &str,
+        receiver: SocketAddrV4,
+        batched: bool,
+        batch_size: usize,
+    ) -> PyResult<Self> {
+        match mode {
+            "socket" => SocketTransport::new(Destinations::Receiver(receiver), batched, batch_size)
+                .map(Self::Socket)
+                .map_err(os_error),
+            "capture" | "discard" => Ok(Self::Memory(MemoryTransport {
+                capture: mode == "capture",
+                packets: Vec::new(),
+            })),
+            _ => Err(PyValueError::new_err("invalid transport mode")),
+        }
+    }
 }
 impl DatagramTransport for Transport {
     fn send_batch(&mut self, p: &[Datagram<'_>], d: Instant) -> io::Result<usize> {

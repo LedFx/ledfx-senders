@@ -1,4 +1,5 @@
 use super::*;
+use crate::transport::MemoryTransport;
 
 struct Probe {
     prefix: usize,
