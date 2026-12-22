@@ -2,9 +2,9 @@
 use crate::{
     buffer::NumericPolicy,
     destination::SocketDestination,
-    encoders::{Channels, error},
+    encoders::{Channels, SendError},
     sender::Transport,
-    transport::{Datagram, DatagramTransport, os_error},
+    transport::DatagramTransport,
 };
 use pyo3::{
     exceptions::{PyRuntimeError, PyValueError},
@@ -13,11 +13,9 @@ use pyo3::{
     types::{PyBytes, PyMemoryView},
 };
 use std::{
-    io,
     net::SocketAddrV4,
     ops::Range,
     sync::{Mutex, MutexGuard},
-    time::{Duration, Instant},
 };
 
 type Token = [u8; 8];
@@ -162,34 +160,10 @@ impl<T: DatagramTransport> State<T> {
             .convert(NumericPolicy::Clip)
             .map_err(SendError::Frame)?;
         self.datagrams.fill(pixels);
-        let datagrams: Vec<Datagram<'_>> = self
-            .datagrams
-            .packets
-            .iter()
-            .map(|packet| Datagram {
-                bytes: packet,
-                destination: self.destination,
-            })
-            .collect();
-        let deadline = Instant::now() + Duration::from_millis(200);
-        let accepted = self
-            .transport
-            .send_batch(&datagrams, deadline)
-            .map_err(SendError::Transport)?;
-        if accepted < datagrams.len() {
-            return Err(SendError::Transport(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "Twinkly frame not completely accepted",
-            )));
-        }
-        Ok(())
+        self.transport
+            .send_frame(&self.datagrams.packets, self.destination)
+            .map_err(SendError::Transport)
     }
-}
-
-#[derive(Debug)]
-enum SendError {
-    Frame(&'static str),
-    Transport(io::Error),
 }
 
 #[pyclass]
@@ -251,10 +225,7 @@ impl TwinklyEngine {
             py.detach(|| state.send())
         };
         drop(view);
-        result.map_err(|e| match e {
-            SendError::Frame(message) => error(message),
-            SendError::Transport(e) => os_error(e),
-        })
+        Ok(result?)
     }
     fn set_token(&self, py: Python<'_>, token: Token) -> PyResult<()> {
         self.lock_open(py)?.datagrams.set_token(token);

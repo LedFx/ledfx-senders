@@ -1,0 +1,3 @@
+Reference frames made with lifx-async 7.11.2 (UPL-1.0) and LedFx's `numpy_rgb_to_hsbk` of 2026-12-23, on Python 3.12. Generator: `lifx.animation`'s `MultiZonePacketGenerator(100)` and `(300)`, `MatrixPacketGenerator(2, 8, 8)`, `(1, 16, 8)`, `(2, 16, 8)` and `(1, 5, 6)`: `create_templates(source=0x12345678, target=d073d5010203)`, the acknowledgement flag on `probe_template_index`, `update_colors`, sequence numbers from 0. That is what its `Animator` sends. Each file has the datagrams of one frame, one after the other. Channel i of the frame is `i * 89 % 256`.
+
+Independent protocol reference: https://lan.developer.lifx.com/docs/packet-contents. The tests don't need lifx-async.

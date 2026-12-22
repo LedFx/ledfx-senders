@@ -7,6 +7,7 @@ from ledfx_senders.ddp import DDPSender
 from ledfx_senders.e131 import E131Sender
 from ledfx_senders.frames import Frame
 from ledfx_senders.hue import HueSender
+from ledfx_senders.lifx import LifxSender
 from ledfx_senders.nanoleaf import NanoleafSender
 from ledfx_senders.opc import OPCSender
 from ledfx_senders.osc import OSCSender
@@ -19,6 +20,7 @@ __all__ = [
     "E131Sender",
     "Frame",
     "HueSender",
+    "LifxSender",
     "NanoleafSender",
     "OPCSender",
     "OSCSender",

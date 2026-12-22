@@ -14,6 +14,7 @@ from ledfx_senders import (
     ArtNetSender,
     DDPSender,
     E131Sender,
+    LifxSender,
     NanoleafSender,
     OPCSender,
     OSCSender,
@@ -116,6 +117,23 @@ def _twinkly(port: int) -> Opened:
     return sender, lambda value: sender.send(_frame(value))
 
 
+def _lifx(port: int) -> Opened:
+    sender = LifxSender(
+        destination="127.0.0.1",
+        port=port,
+        serial=bytes(6),
+        source=2,
+        tile_size=None,
+        pixel_count=1,
+        source_pixels=(0,),
+    )
+
+    def send(value: int) -> None:
+        sender.send(_frame(value))
+
+    return sender, send
+
+
 UNICAST: dict[str, Callable[[int], Opened]] = {
     "ddp": _ddp,
     "opc": _opc,
@@ -123,6 +141,7 @@ UNICAST: dict[str, Callable[[int], Opened]] = {
     "artnet": _artnet,
     "osc": _osc,
     "realtime": _realtime,
+    "lifx": _lifx,
     "nanoleaf": _nanoleaf,
     "twinkly": _twinkly,
 }

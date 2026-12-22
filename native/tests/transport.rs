@@ -285,6 +285,86 @@ fn closed_receiver_is_refused_and_a_receiver_bound_again_receives() {
     }
 }
 
+/// Reads until there are `count` datagrams, or a report.
+fn answers(transport: &mut SocketTransport, count: usize) -> io::Result<Vec<Vec<u8>>> {
+    let mut read = Vec::new();
+    for _ in 0..200 {
+        transport.receive(&mut |datagram| read.push(datagram.to_vec()))?;
+        if read.len() >= count {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    Ok(read)
+}
+
+#[test]
+fn one_read_takes_every_answer_that_is_waiting() {
+    let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let destination = ipv4(receiver.local_addr().unwrap());
+    let mut transport = SocketTransport::new(Destinations::Receiver(destination), true, 4).unwrap();
+    transport.send_frame(&[vec![1]], destination).unwrap();
+    let (_, sender) = receiver.recv_from(&mut [0; 8]).unwrap();
+    for number in 0..5 {
+        receiver.send_to(&[number], sender).unwrap();
+    }
+    std::thread::sleep(Duration::from_millis(50));
+    let mut read = Vec::new();
+    transport
+        .receive(&mut |datagram| read.push(datagram.to_vec()))
+        .unwrap();
+    assert_eq!(read, [[0], [1], [2], [3], [4]]);
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn a_read_raises_the_report_that_the_last_batch_kept_once() {
+    let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let destination = ipv4(receiver.local_addr().unwrap());
+    let mut transport = SocketTransport::new(Destinations::Receiver(destination), true, 4).unwrap();
+    let kept = io::Error::from_raw_os_error(libc::EHOSTUNREACH);
+    let socket = transport.receiver.as_ref().unwrap();
+    socket.reported.set(Some(kept));
+    let error = transport.receive(&mut |_| {}).unwrap_err();
+    assert_eq!(error.raw_os_error(), Some(libc::EHOSTUNREACH));
+    transport.receive(&mut |_| {}).unwrap();
+}
+
+#[test]
+fn a_sender_that_reads_answers_gets_them_and_the_report_of_a_closed_port() {
+    let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let destination = ipv4(receiver.local_addr().unwrap());
+    let mut transport = SocketTransport::new(Destinations::Receiver(destination), true, 4).unwrap();
+    // Nothing is read from a socket that has not connected: anybody may write to it.
+    assert!(answers(&mut transport, 0).unwrap().is_empty());
+
+    let frame = [vec![1], vec![2]];
+    transport.send_frame(&frame, destination).unwrap();
+    let (_, sender) = receiver.recv_from(&mut [0; 8]).unwrap();
+    receiver.send_to(b"first", sender).unwrap();
+    receiver.send_to(b"second", sender).unwrap();
+    // A send in between takes none of them.
+    transport.send_frame(&frame, destination).unwrap();
+    assert_eq!(
+        answers(&mut transport, 2).unwrap(),
+        [b"first".to_vec(), b"second".to_vec()]
+    );
+
+    drop(receiver);
+    transport.send_frame(&frame, destination).unwrap();
+    let error = answers(&mut transport, 1).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::ConnectionRefused, "{error}");
+
+    // The report does not stick.
+    let receiver = UdpSocket::bind(destination).unwrap();
+    receiver
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    assert!(answers(&mut transport, 0).unwrap().is_empty());
+    transport.send_frame(&frame, destination).unwrap();
+    assert_eq!(receiver.recv(&mut [0; 8]).unwrap(), 1);
+}
+
 #[test]
 fn groups_socket_never_reports_a_closed_port() {
     for batched in [false, true] {

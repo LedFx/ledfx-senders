@@ -1,12 +1,12 @@
 //! Vendor byte encoding only. The caller retains its serial/SDK/DTLS transport.
-use crate::{buffer::NumericPolicy, original::Original};
+use crate::{buffer::NumericPolicy, original::Original, transport::os_error};
 use pyo3::{
     exceptions::{PyOverflowError, PyValueError},
     prelude::*,
     sync::MutexExt,
     types::{PyBytes, PyMemoryView},
 };
-use std::sync::Mutex;
+use std::{io, sync::Mutex};
 
 #[derive(Default)]
 pub(crate) struct Channels {
@@ -88,6 +88,21 @@ pub(crate) fn error(message: &'static str) -> PyErr {
         PyOverflowError::new_err(message)
     } else {
         PyValueError::new_err(message)
+    }
+}
+
+/// Why a frame did not go out: its levels, or the transport.
+#[derive(Debug)]
+pub(crate) enum SendError {
+    Frame(&'static str),
+    Transport(io::Error),
+}
+impl From<SendError> for PyErr {
+    fn from(failure: SendError) -> Self {
+        match failure {
+            SendError::Frame(message) => error(message),
+            SendError::Transport(failure) => os_error(failure),
+        }
     }
 }
 
