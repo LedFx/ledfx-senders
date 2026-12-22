@@ -1,5 +1,6 @@
 """Consumer authority remains explicit around the pinned shared transaction."""
 
+import json
 import os
 import re
 import subprocess
@@ -139,6 +140,62 @@ def test_upload_sidecars_leave_frozen_inputs_unchanged(tmp_path: Path) -> None:
     assert retry.returncode != 0
     assert {p.name: p.read_bytes() for p in staging.iterdir()} == before_retry
     assert {p.name: p.read_bytes() for p in original.iterdir()} == frozen
+
+
+def _ci_passed(version_only: str, results: dict[str, str]) -> tuple[bool, str]:
+    """Run the CI passed step on the given job results."""
+    workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+    job = workflow.split("\n  ci-passed:\n", 1)[1].split("\n  publish-release:\n", 1)[0]
+    match = re.search(r"(?m)^        run: \|\n((?:^          .*\n|^\n)+)", job)
+    assert match is not None, "CI passed needs a script"
+    listed = re.search(r"(?m)^    needs: \[(.+)\]$", job)
+    assert listed is not None
+    assert set(listed.group(1).split(", ")) == set(results)
+    needs = {
+        name: {
+            "result": result,
+            "outputs": {"version_only": version_only if name == "plan" else ""},
+        }
+        for name, result in results.items()
+    }
+    done = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", textwrap.dedent(match.group(1))],
+        env={**os.environ, "NEEDS": json.dumps(needs)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return done.returncode == 0, done.stdout + done.stderr
+
+
+def test_ci_passed_needs_every_planned_job_to_succeed() -> None:
+    wheel_tests = ("native-wheel-runtime", "native-wheel-runtime-armv7l")
+    after_wheels = (*wheel_tests, "sender-package", "source-install")
+    native = ("native-kernel", "native-hue-interop", "native-wheels", *after_wheels)
+    full = dict.fromkeys(("plan", "lint", *native), "success")
+    version_only = {**full, **dict.fromkeys(native, "skipped")}
+
+    for planned, results in (("false", full), ("true", version_only)):
+        passed, output = _ci_passed(planned, results)
+        assert passed, output
+        for name in results:
+            for result in ("failure", "cancelled", "abandoned", ""):
+                passed, output = _ci_passed(planned, {**results, name: result})
+                assert not passed, output
+
+    # A job that should have run was skipped, and one that shouldn't have, ran.
+    passed, output = _ci_passed("false", version_only)
+    assert not passed, output
+    passed, output = _ci_passed("true", full)
+    assert not passed, output
+    # No runner took the macOS wheels, so what needs them was skipped.
+    no_wheels = {**full, **dict.fromkeys(after_wheels, "skipped")}
+    passed, output = _ci_passed("false", {**no_wheels, "native-wheels": "abandoned"})
+    assert not passed, output
+    # A failed plan has no outputs.
+    failed_plan = {**dict.fromkeys(full, "skipped"), "plan": "failure"}
+    passed, output = _ci_passed("", failed_plan)
+    assert not passed, output
 
 
 def _resolved_source(expression: str, context: dict[str, str]) -> str:
