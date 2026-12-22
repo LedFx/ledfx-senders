@@ -444,22 +444,38 @@ jobs:
           source-venv/bin/python -I source-tests/ci/hue_wheel_smoke.py
           source-venv/bin/python -I -m pytest --noconftest source-tests/tests -m "not native_probe" -q -rs
 
+  # The one check branch protection requires. Every gating job belongs in
+  # needs; its name must never change.
+  #
+  # It compares each job with the plan, not only with "failure", "cancelled" and
+  # "skipped". When no hosted runner takes a job, needs holds "abandoned", which
+  # GitHub doesn't document, also for a matrix in which another job failed. This
+  # check was green on such runs, with macOS wheels untested.
   ci-passed:
     name: CI passed
     if: always()
     needs: [plan, lint, native-kernel, native-hue-interop, native-wheels, native-wheel-runtime, native-wheel-runtime-armv7l, sender-package, source-install]
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions: {}
     steps:
       # Version-only changes legitimately skip the whole native matrix; their
       # diff cannot alter built artifacts. Anything else must actually run.
-      - name: Require native coverage unless the diff is release metadata
-        if: needs.plan.outputs.version_only != 'true' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped'))
-        run: exit 1
-      - name: Require lint and plan even for metadata-only changes
-        if: contains(needs.lint.result, 'failure') || contains(needs.lint.result, 'cancelled') || contains(needs.plan.result, 'failure') || contains(needs.plan.result, 'cancelled')
-        run: exit 1
-
+      - name: Fail unless every planned job succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          report=$(jq -r '
+            (.plan.outputs.version_only == "true") as $version_only
+            | to_entries[]
+            | (if $version_only and (.key | IN("plan", "lint") | not) then "skipped" else "success" end) as $want
+            | "\(if .value.result == $want then "ok" else "BAD" end) \(.key): \(.value.result), expected \($want)"
+          ' <<< "$NEEDS")
+          echo "$report"
+          if grep -q '^BAD' <<< "$report"; then
+            echo "::error::A job this run planned did not succeed."
+            exit 1
+          fi
 
   publish-release:
     name: Publish verified package release
