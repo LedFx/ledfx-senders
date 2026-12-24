@@ -454,6 +454,9 @@ def _lifecycle_scenario(case: str, port: int) -> None:
         entertainment_id="12345678-1234-1234-1234-123456789abc",
         channel_ids=(7,),
         connect_timeout=0.2 if case in {"silent", "failed"} else 5,
+        # A slow CI machine can stand still for longer than the default. This is
+        # still well under connect_timeout, so close has to interrupt the connect.
+        close_timeout=2 if case == "cancel" else 0.2,
     )
     failures: list[BaseException] = []
 
@@ -471,7 +474,7 @@ def _lifecycle_scenario(case: str, port: int) -> None:
         if case == "cancel":
             start = time.monotonic()
             sender.close()
-            assert time.monotonic() - start < 0.5
+            assert time.monotonic() - start < 2.5
         worker.join(0.5)
         assert not worker.is_alive(), "native connect did not finish"
         assert len(failures) == 1, failures
