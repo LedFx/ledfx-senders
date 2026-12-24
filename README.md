@@ -289,6 +289,10 @@ See `native/bench/receiver/README.md` for independent delivered-frame measuremen
 `OSCSender` supports `One_Argument`, `Three_Arguments`, `Three_Addresses` and
 `All_To_One`, with Python `path.format(address=...)` expansion at construction
 and `starting_addr`. Call `send(frame, now=time.monotonic())` and `close()`.
+A frame equal to the last one is not sent. With `keepalive_interval` it is sent
+again once more than that many seconds have passed: this finds a receiver that is
+gone while nothing changes, and lets one that missed a packet catch up. The
+default, `None`, never repeats a frame.
 `UDPRealtimeSender` supports DRGB, WARLS, DRGBW, DNRGB, adaptive and raw RGB modes;
 its `keepalive_interval` accepts the application's configured refresh threshold.
 The default interval is half the timeout. Eligibility uses strict elapsed-time

@@ -165,6 +165,21 @@ fn equal_typed_osc_frames_keep_validation_and_signed_zero_contracts() {
 }
 
 #[test]
+fn a_failed_osc_repeat_stays_due() {
+    let mut s = state(1000, true);
+    s.send(0.0).unwrap();
+    let expected = s.committed.clone();
+    s.current.bytes = vec![42; 3000];
+    s.transport.prefix = 1;
+    assert!(s.send(0.6).is_err());
+    assert_eq!(s.last, Some(0.0));
+    s.transport.prefix = 1024;
+    s.send(0.61).unwrap();
+    assert_eq!((s.last, s.frames), (Some(0.61), 2));
+    assert_eq!(s.committed, expected);
+}
+
+#[test]
 fn malformed_equal_zero_rare_tokens_are_rejected_before_suppression() {
     let mut s = state(1, true);
     s.current.kind = 5;

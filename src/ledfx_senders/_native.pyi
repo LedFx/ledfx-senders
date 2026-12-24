@@ -112,7 +112,7 @@ class StatefulEngine:
         paths: list[bytes],
         timeout: int,
         minimise: bool,
-        interval: float,
+        interval: float | None,
         mode: str = "socket",
         backend: str = "batched",
         batch_size: int = 64,
