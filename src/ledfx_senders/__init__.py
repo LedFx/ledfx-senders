@@ -1,6 +1,6 @@
 """Native packet senders for Python applications."""
 
-__version__ = "0.8.0"
+__version__ = "0.9.0"
 
 from ledfx_senders.artnet import ArtNetSender
 from ledfx_senders.ddp import DDPSender
