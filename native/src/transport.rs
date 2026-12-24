@@ -308,13 +308,22 @@ mod linux_errors {
     fn next(socket: &UdpSocket) -> Option<libc::sock_extended_err> {
         // Room for the error and the offender's address; u64 aligns the headers.
         let mut control = [0u64; 16];
+        // Linux needs no room for the datagram that failed. QEMU does, when it runs
+        // the program for another CPU: without any it returns 0 and never asks Linux.
+        let mut payload = [0u8; 1];
+        let mut iovec = libc::iovec {
+            iov_base: payload.as_mut_ptr().cast(),
+            iov_len: payload.len(),
+        };
         // SAFETY: an all-zero msghdr is valid: null pointers and zero lengths.
         let mut message: libc::msghdr = unsafe { std::mem::zeroed() };
+        message.msg_iov = &raw mut iovec;
+        message.msg_iovlen = 1;
         loop {
             message.msg_control = control.as_mut_ptr().cast();
             message.msg_controllen = std::mem::size_of_val(&control) as _;
-            // SAFETY: message points at the live control buffer and takes no
-            // payload, so the kernel writes only to the two of them.
+            // SAFETY: message points at the live control buffer and at one live
+            // iovec with its byte, so the kernel writes only to the three of them.
             let result = unsafe {
                 libc::recvmsg(
                     socket.as_raw_fd(),
