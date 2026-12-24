@@ -135,6 +135,7 @@ struct State<T: DatagramTransport> {
     transport: T,
     destination: SocketAddrV4,
     minimise: bool,
+    /// Seconds before an unchanged frame is sent again: infinite for never.
     interval: f64,
     last: Option<f64>,
     closed: bool,
@@ -153,6 +154,7 @@ impl<T: DatagramTransport> State<T> {
                 "nonfinite timestamp",
             ));
         }
+        let repeat_due = !self.minimise || self.last.is_none_or(|last| now > last + self.interval);
         // Equality to a successfully validated same-dtype common snapshot proves
         // OSC domain validity. Snapshot shape/export validation already ran under
         // the GIL. Rare/cross-dtype and realtime routes retain validation first.
@@ -165,7 +167,7 @@ impl<T: DatagramTransport> State<T> {
         } else {
             None
         };
-        if typed_osc_change == Some(0) {
+        if typed_osc_change == Some(0) && !repeat_due {
             self.attempts += 1;
             self.suppressed += 1;
             return Ok(());
@@ -178,10 +180,7 @@ impl<T: DatagramTransport> State<T> {
                 .changed(&self.previous, self.initialized, &mut self.mask)
         });
         self.attempts += 1;
-        if changed == 0
-            && (self.layout.is_osc()
-                || self.minimise && self.last.is_some_and(|last| now <= last + self.interval))
-        {
+        if changed == 0 && !repeat_due {
             self.suppressed += 1;
             return Ok(());
         }
@@ -247,13 +246,16 @@ impl StatefulEngine {
         paths: Vec<Vec<u8>>,
         timeout: u8,
         minimise: bool,
-        interval: f64,
+        interval: Option<f64>,
         mode: &str,
         backend: &str,
         batch_size: usize,
         override_destination: Option<SocketDestination>,
     ) -> PyResult<Self> {
-        if pixels == 0 || pixels > 1_000_000 || !interval.is_finite() || interval < 0.0 {
+        if pixels == 0
+            || pixels > 1_000_000
+            || interval.is_some_and(|seconds| !seconds.is_finite() || seconds < 0.0)
+        {
             return Err(PyValueError::new_err("invalid pixel count or interval"));
         }
         let count = pixels * 3;
@@ -292,7 +294,7 @@ impl StatefulEngine {
                 transport,
                 destination,
                 minimise,
-                interval,
+                interval: interval.unwrap_or(f64::INFINITY),
                 last: None,
                 closed: false,
                 datagrams: 0,

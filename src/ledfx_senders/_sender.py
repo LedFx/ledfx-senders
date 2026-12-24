@@ -177,7 +177,7 @@ class _StatefulSender:
         paths: list[bytes],
         timeout: int,
         minimise: bool,
-        interval: float,
+        interval: float | None,
         mode: str,
         backend: str,
         batch_size: int,

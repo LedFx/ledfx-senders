@@ -11,6 +11,11 @@ from ledfx_senders._validation import _integer
 class OSCSender(_StatefulSender):
     """OSC arrays/floats, signed-i64 truncation and exact original-value suppression.
 
+    keepalive_interval: seconds after which a frame equal to the last one sent is
+    sent again, so that a receiver that is gone is found while nothing changes, and
+    one that missed a packet catches up. None, the default, never repeats a frame.
+    now uses a monotonic clock.
+
     All floating inputs must be finite and in [-2**63, 2**63). Equal values across
     dtypes (including signed zero) suppress; lossy NumPy promotion does not.
     Callers must not mutate an input while send is executing.
@@ -27,6 +32,7 @@ class OSCSender(_StatefulSender):
         send_type: str,
         port: int = 9000,
         starting_addr: int = 0,
+        keepalive_interval: float | None = None,
     ) -> None:
         self._setup(
             destination=destination,
@@ -35,6 +41,7 @@ class OSCSender(_StatefulSender):
             send_type=send_type,
             port=port,
             starting_addr=starting_addr,
+            keepalive_interval=keepalive_interval,
         )
 
     def _setup(
@@ -46,6 +53,7 @@ class OSCSender(_StatefulSender):
         send_type: str,
         port: int = 9000,
         starting_addr: int = 0,
+        keepalive_interval: float | None = None,
         mode: str = "socket",
         backend: str = "batched",
         batch_size: int = 64,
@@ -72,7 +80,7 @@ class OSCSender(_StatefulSender):
             paths=paths,
             timeout=1,
             minimise=True,
-            interval=0,
+            interval=keepalive_interval,
             mode=mode,
             backend=backend,
             batch_size=batch_size,
@@ -89,6 +97,7 @@ class OSCSender(_StatefulSender):
         send_type: str,
         port: int = 9000,
         starting_addr: int = 0,
+        keepalive_interval: float | None = None,
         mode: str,
         backend: str = "batched",
         batch_size: int = 64,
@@ -102,6 +111,7 @@ class OSCSender(_StatefulSender):
             send_type=send_type,
             port=port,
             starting_addr=starting_addr,
+            keepalive_interval=keepalive_interval,
             mode=mode,
             backend=backend,
             batch_size=batch_size,

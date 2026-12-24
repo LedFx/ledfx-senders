@@ -13,13 +13,18 @@ from ledfx_senders import OSCSender, UDPRealtimeSender
 MODES = ["One_Argument", "Three_Arguments", "Three_Addresses", "All_To_One"]
 
 
-def osc(mode: str = "One_Argument", pixels: int = 2) -> OSCSender:
+def osc(
+    mode: str = "One_Argument",
+    pixels: int = 2,
+    keepalive_interval: float | None = None,
+) -> OSCSender:
     return OSCSender._test_sender(
         destination="127.0.0.1",
         pixel_count=pixels,
         path="/test/{address:04d}",
         starting_addr=7,
         send_type=mode,
+        keepalive_interval=keepalive_interval,
         mode="capture",
     )
 
@@ -111,6 +116,47 @@ def test_original_precision_and_no_alias(protocol: str) -> None:
         rare[0, 0] = np.nextafter(rare[0, 0], np.longdouble(2))
         sender.send(rare, now=0.3)
         assert len(sender._engine.captures()) == 3
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_osc_repeats_an_unchanged_frame_once_per_interval(mode: str) -> None:
+    sender = osc(mode, keepalive_interval=2.0)
+    frame = np.array([[1.5, 2.0, 3.0], [4.0, 5.0, 6.0]])
+    sender.send(frame, now=10)
+    first = [p for p, _ in sender._engine.captures()]
+    sender.send(frame, now=12)
+    assert [p for p, _ in sender._engine.captures()] == first
+    sender.send(frame, now=12.001)
+    assert [p for p, _ in sender._engine.captures()] == first * 2
+    # The next one is due an interval after the repeat.
+    sender.send(frame, now=14)
+    assert [p for p, _ in sender._engine.captures()] == first * 2
+    # Values equal across dtypes are a repeat too.
+    sender.send(frame.astype(np.longdouble), now=14.1)
+    assert [p for p, _ in sender._engine.captures()] == first * 3
+
+
+def test_a_changed_osc_frame_moves_the_next_repeat() -> None:
+    sender = osc(pixels=1, keepalive_interval=2.0)
+    sender.send(np.zeros((1, 3)), now=0)
+    sender.send(np.ones((1, 3)), now=1.5)
+    sender.send(np.ones((1, 3)), now=3)
+    assert len(sender._engine.captures()) == 2
+    sender.send(np.ones((1, 3)), now=3.6)
+    assert len(sender._engine.captures()) == 3
+
+
+def test_osc_never_repeats_without_an_interval() -> None:
+    sender = osc(pixels=1)
+    sender.send(np.ones((1, 3)), now=0)
+    sender.send(np.ones((1, 3)), now=1e9)
+    assert len(sender._engine.captures()) == 1
+
+
+@pytest.mark.parametrize("interval", [-1.0, float("nan"), float("inf")])
+def test_osc_refuses_an_impossible_interval(interval: float) -> None:
+    with pytest.raises(ValueError, match="interval"):
+        osc(keepalive_interval=interval)
 
 
 def test_cross_dtype_equal_values_and_signed_zero() -> None:
