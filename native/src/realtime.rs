@@ -19,6 +19,12 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// WLED on an ESP32 reads at most this much of a realtime datagram and drops the rest.
+const WLED_READS: usize = 1460;
+const DRGB_PIXELS: usize = (WLED_READS - 2) / 3;
+const DRGBW_PIXELS: usize = (WLED_READS - 2) / 4;
+const DNRGB_PIXELS: usize = (WLED_READS - 4) / 3;
+
 enum Layout {
     Osc(osc::Layout),
     Realtime {
@@ -34,21 +40,21 @@ impl Layout {
             return Err("invalid realtime pixel count or timeout");
         }
         let kind = match mode {
-            "DRGB" if pixels <= 490 => 2,
+            "DRGB" if pixels <= DRGB_PIXELS => 2,
             "WARLS" if pixels <= 255 => 1,
-            "DRGBW" if pixels <= 367 => 3,
+            "DRGBW" if pixels <= DRGBW_PIXELS => 3,
             "DNRGB" => 4,
             "adaptive_smallest" if pixels <= 255 => 2,
             "RGB (HyperHDR)" if pixels <= 500 => 0,
             "DRGB" | "WARLS" | "DRGBW" | "adaptive_smallest" | "RGB (HyperHDR)" => {
-                if pixels <= 490 { 2 } else { 4 }
+                if pixels <= DRGB_PIXELS { 2 } else { 4 }
             }
             _ => return Err("invalid realtime packet type"),
         };
         let packets = if kind == 4 {
             (0..pixels)
-                .step_by(489)
-                .map(|start| vec![0; 4 + (pixels - start).min(489) * 3])
+                .step_by(DNRGB_PIXELS)
+                .map(|start| vec![0; 4 + (pixels - start).min(DNRGB_PIXELS) * 3])
                 .collect()
         } else {
             vec![Vec::with_capacity(2 + pixels * 4)]
@@ -84,12 +90,15 @@ impl Layout {
                     *kind
                 };
                 if kind == 4 {
-                    for (index, (packet, payload)) in
-                        packets.iter_mut().zip(bytes.chunks(489 * 3)).enumerate()
+                    for (index, (packet, payload)) in packets
+                        .iter_mut()
+                        .zip(bytes.chunks(DNRGB_PIXELS * 3))
+                        .enumerate()
                     {
                         packet[0] = 4;
                         packet[1] = *timeout;
-                        packet[2..4].copy_from_slice(&((index * 489) as u16).to_be_bytes());
+                        packet[2..4]
+                            .copy_from_slice(&((index * DNRGB_PIXELS) as u16).to_be_bytes());
                         packet[4..].copy_from_slice(payload);
                     }
                 } else {

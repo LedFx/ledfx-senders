@@ -323,9 +323,10 @@ Realtime encoding follows the documented deterministic DDP conversion contract;
 that encoding does not change original-value comparisons.
 
 OSC validates every formatted path and UDP's 65507-byte payload ceiling during
-construction. Realtime limits remain DRGB490, WARLS255, DRGBW367 and raw500;
+construction. Realtime limits are DRGB486, WARLS255, DRGBW364 and raw500;
 unsupported configured sizes fall back to DRGB or DNRGB. DNRGB admits at most
-65536 pixels, with 489 pixels per chunk, and adaptive ties choose DRGB.
+65536 pixels, with 485 pixels per chunk, and adaptive ties choose DRGB. WLED on
+an ESP32 reads 1460 bytes of a realtime datagram, and these limits stay within that.
 
 On x86_64, measured f64 OSC conversion uses runtime-guarded AVX512F/DQ/BW/VL,
 then AVX, with portable compiler code on older CPUs. Original f64 delta masks

@@ -177,13 +177,13 @@ def test_cross_dtype_distinct_large_integer_is_not_rounded() -> None:
 @pytest.mark.parametrize(
     "mode,pixels,kind,chunks",
     [
-        ("DRGB", 490, 2, 1),
-        ("DRGB", 491, 4, 2),
+        ("DRGB", 486, 2, 1),
+        ("DRGB", 487, 4, 2),
         ("WARLS", 255, 1, 1),
         ("WARLS", 256, 2, 1),
-        ("DRGBW", 367, 3, 1),
-        ("DRGBW", 368, 2, 1),
-        ("DNRGB", 978, 4, 2),
+        ("DRGBW", 364, 3, 1),
+        ("DRGBW", 365, 2, 1),
+        ("DNRGB", 970, 4, 2),
         ("RGB (HyperHDR)", 500, -1, 1),
         ("RGB (HyperHDR)", 501, 4, 2),
     ],
@@ -198,9 +198,11 @@ def test_realtime_caps_and_whole_frame_refresh(
     assert len(first) == chunks
     if kind != -1:
         assert all(p[:2] == bytes([kind, 2]) for p in first)
+        # WLED on an ESP32 reads 1460 bytes of a datagram and drops the rest.
+        assert max(len(p) for p in first) <= 1460
     if kind == 4:
         assert [int.from_bytes(p[2:4], "big") for p in first] == list(
-            range(0, pixels, 489)
+            range(0, pixels, 485)
         )
         assert b"".join(p[4:] for p in first) == bytes([42]) * pixels * 3
     elif kind == 3:
@@ -432,7 +434,7 @@ def test_real_owned_loopback_and_closed_sender(
         else:
             sender = UDPRealtimeSender._test_sender(
                 destination="192.0.2.1",
-                pixel_count=490,
+                pixel_count=486,
                 packet_type="DNRGB",
                 timeout=1,
                 minimise_traffic=True,
@@ -450,7 +452,7 @@ def test_real_owned_loopback_and_closed_sender(
             )
         else:
             assert first[0][:4] == bytes([4, 1, 0, 0]) and second[0] == bytes(
-                [4, 1, 1, 233, 42, 42, 42]
+                [4, 1, 1, 229, 42, 42, 42]
             )
         sender.close()
         sender.close()
@@ -462,7 +464,7 @@ def test_maximum_dnrgb_index_and_timestamp_atomicity() -> None:
     sender = realtime("DNRGB", 65536)
     sender.send(bytes(65536 * 3), now=0)
     packets = sender._engine.captures()
-    assert len(packets) == 135 and packets[-1][0][2:4] == (65526).to_bytes(2, "big")
+    assert len(packets) == 136 and packets[-1][0][2:4] == (65475).to_bytes(2, "big")
     before = (
         sender._engine.counters(),
         sender._engine.frame_counters(),
