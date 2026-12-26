@@ -184,7 +184,10 @@ def test_cross_dtype_distinct_large_integer_is_not_rounded() -> None:
         ("DRGBW", 364, 3, 1),
         ("DRGBW", 365, 2, 1),
         ("DNRGB", 970, 4, 2),
-        ("RGB (HyperHDR)", 500, -1, 1),
+        ("RGB (HyperHDR)", 490, -1, 1),
+        ("RGB (HyperHDR)", 491, 4, 2),
+        ("RGB (HyperHDR)", 495, 4, 2),
+        ("RGB (HyperHDR)", 500, 4, 2),
         ("RGB (HyperHDR)", 501, 4, 2),
     ],
 )
@@ -196,6 +199,8 @@ def test_realtime_caps_and_whole_frame_refresh(
     sender.send(frame, now=0)
     first = [p for p, _ in sender._engine.captures()]
     assert len(first) == chunks
+    # Standard 1500-byte Ethernet IPv4 MTU holds at most 1472 UDP payload bytes.
+    assert max(len(p) for p in first) <= 1472
     if kind != -1:
         assert all(p[:2] == bytes([kind, 2]) for p in first)
         # WLED on an ESP32 reads 1460 bytes of a datagram and drops the rest.
@@ -207,6 +212,8 @@ def test_realtime_caps_and_whole_frame_refresh(
         assert b"".join(p[4:] for p in first) == bytes([42]) * pixels * 3
     elif kind == 3:
         assert first[0][2:] == bytes([42, 42, 42, 0]) * pixels
+    elif kind == -1:
+        assert first[0] == bytes([42]) * pixels * 3
     sender.send(frame, now=0.975)
     assert len(sender._engine.captures()) == chunks
     sender.send(frame, now=0.976)

@@ -207,3 +207,33 @@ fn realtime_keepalive_restores_successful_values_after_failed_changed_frame() {
     assert_eq!(s.frames, 2);
     assert_eq!(s.last, Some(2.0));
 }
+
+#[test]
+fn hyperhdr_stays_within_unfragmented_udp_payload() {
+    for (pixels, expected_kind, expected_chunks) in [
+        (490, 0u8, 1usize),
+        (491, 4, 2),
+        (495, 4, 2),
+        (500, 4, 2),
+        (501, 4, 2),
+    ] {
+        let mut layout = Layout::realtime(pixels, "RGB (HyperHDR)", 1).unwrap();
+        let bytes = vec![42u8; pixels * 3];
+        let mask = vec![false; pixels];
+        layout.pack(&bytes, &[], &mask, pixels);
+        let packets = layout.packets();
+        assert_eq!(packets.len(), expected_chunks, "pixels={pixels}");
+        assert!(
+            packets.iter().all(|p| p.len() <= 1472),
+            "pixels={pixels} exceeded unfragmented IPv4 UDP payload"
+        );
+        if expected_kind == 0 {
+            assert_eq!(packets[0], bytes);
+        } else {
+            assert!(packets.iter().all(|p| p[0] == 4 && p[1] == 1));
+            assert!(packets.iter().all(|p| p.len() <= 1460));
+            let reassembled: Vec<u8> = packets.iter().flat_map(|p| &p[4..]).copied().collect();
+            assert_eq!(reassembled, bytes);
+        }
+    }
+}
