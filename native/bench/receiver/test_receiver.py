@@ -64,7 +64,7 @@ class ReceiverTests(unittest.TestCase):
                     tempfile.TemporaryDirectory() as directory,
                 ):
                     is_osc = protocol.startswith("osc-")
-                    count = 1470 if protocol == "udp-dnrgb" else 6
+                    count = 1458 if protocol == "udp-dnrgb" else 6
                     fixture = Path(directory) / "fixture"
                     fixture.write_bytes(
                         struct.pack(">f", 0.5) * 6 if is_osc else bytes([7]) * count
@@ -108,8 +108,8 @@ class ReceiverTests(unittest.TestCase):
                                 "udp-warls": [bytes([1, 1, 0, 0, 0, 1])],
                                 "udp-drgbw": [bytes([3, 1, 0, 0, 1, 0, 7, 7, 7, 0])],
                                 "udp-dnrgb": [
-                                    bytes([4, 1, 0, 0, 0, 0, 1]) + bytes([7]) * 1464,
-                                    bytes([4, 1, 1, 233, 0, 0, 1]),
+                                    bytes([4, 1, 0, 0, 0, 0, 1]) + bytes([7]) * 1452,
+                                    bytes([4, 1, 1, 229, 0, 0, 1]),
                                 ],
                                 "udp-raw": [bytes([0, 0, 1, 7, 7, 7])],
                                 "udp-adaptive": [bytes([1, 1, 0, 0, 0, 1])],

@@ -57,14 +57,14 @@ impl Protocol {
     }
     fn realtime_kind(self, count: usize) -> u8 {
         match self {
-            Self::Drgb if count <= 1470 => 2,
+            Self::Drgb if count <= 1458 => 2,
             Self::Warls if count <= 765 => 1,
-            Self::Drgbw if count <= 1101 => 3,
+            Self::Drgbw if count <= 1092 => 3,
             Self::Raw if count <= 1500 => 0,
             Self::Dnrgb => 4,
             Self::Adaptive if count <= 765 => 2,
             _ => {
-                if count <= 1470 {
+                if count <= 1458 {
                     2
                 } else {
                     4
@@ -81,7 +81,7 @@ impl Protocol {
             Self::OscChannels => 4,
             _ => {
                 if self.realtime_kind(count) == 4 {
-                    1467
+                    1455
                 } else {
                     count
                 }

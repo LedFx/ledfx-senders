@@ -124,14 +124,14 @@ pub(super) fn realtime<'a>(
             }
             let start = u16::from_be_bytes(p[2..4].try_into().unwrap()) as usize * 3;
             if start >= count
-                || !start.is_multiple_of(1467)
-                || p.len() != 4 + (count - start).min(1467)
+                || !start.is_multiple_of(1455)
+                || p.len() != 4 + (count - start).min(1455)
             {
                 return Err(());
             }
             return Ok(Data {
                 payload: Cow::Borrowed(&p[4..]),
-                index: start / 1467,
+                index: start / 1455,
                 sequence: None,
             });
         }
@@ -226,16 +226,16 @@ mod tests {
             o.feed(&bad, now);
             assert_eq!(o.counts.invalid, 1);
         }
-        let mut o = Oracle::new(Protocol::Dnrgb, vec![7; 1470], 1, 32, now).unwrap();
+        let mut o = Oracle::new(Protocol::Dnrgb, vec![7; 1458], 1, 32, now).unwrap();
         let mut first = vec![4, 1, 0, 0, 0, 0, 1];
-        first.extend_from_slice(&vec![7; 1464]);
-        let last = vec![4, 1, 1, 233, 0, 0, 1];
+        first.extend_from_slice(&vec![7; 1452]);
+        let last = vec![4, 1, 1, 229, 0, 0, 1];
         o.feed(&first, now);
         assert_eq!(o.counts.complete, 0);
         o.feed(&last, now);
         assert_eq!(o.counts.complete, 1);
         let mut invalid = last;
-        invalid[3] = 234;
+        invalid[3] = 230;
         o.feed(&invalid, now);
         assert_eq!(o.counts.invalid, 1);
     }
