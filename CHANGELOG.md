@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.9.1](https://github.com/LedFx/ledfx-senders/compare/v0.9.0...v0.9.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **realtime:** keep WLED packets within the 1460 bytes an ESP32 reads ([#71](https://github.com/LedFx/ledfx-senders/issues/71)) ([96f2a5c](https://github.com/LedFx/ledfx-senders/commit/96f2a5c3ea58aafa6091bc4a8e1d57275740d104))
+* **transport:** report a closed receiver under QEMU too ([#67](https://github.com/LedFx/ledfx-senders/issues/67)) ([0e90a74](https://github.com/LedFx/ledfx-senders/commit/0e90a7447a5fa14d8bc66379877ec121f39adf8d))
+
 ## [0.9.0](https://github.com/LedFx/ledfx-senders/compare/v0.8.0...v0.9.0) (2026-12-24)
 
 
