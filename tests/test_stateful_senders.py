@@ -184,7 +184,10 @@ def test_cross_dtype_distinct_large_integer_is_not_rounded() -> None:
         ("DRGBW", 364, 3, 1),
         ("DRGBW", 365, 2, 1),
         ("DNRGB", 970, 4, 2),
-        ("RGB (HyperHDR)", 500, -1, 1),
+        ("RGB (HyperHDR)", 490, -1, 1),
+        ("RGB (HyperHDR)", 491, 4, 2),
+        ("RGB (HyperHDR)", 495, 4, 2),
+        ("RGB (HyperHDR)", 500, 4, 2),
         ("RGB (HyperHDR)", 501, 4, 2),
     ],
 )
@@ -200,6 +203,10 @@ def test_realtime_caps_and_whole_frame_refresh(
         assert all(p[:2] == bytes([kind, 2]) for p in first)
         # WLED on an ESP32 reads 1460 bytes of a datagram and drops the rest.
         assert max(len(p) for p in first) <= 1460
+    else:
+        # Raw RGB has no header; stay within a 1500-byte IPv4 MTU (1472-byte UDP payload).
+        assert first == [bytes([42]) * pixels * 3]
+        assert len(first[0]) <= 1472
     if kind == 4:
         assert [int.from_bytes(p[2:4], "big") for p in first] == list(
             range(0, pixels, 485)

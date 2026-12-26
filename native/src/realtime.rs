@@ -24,6 +24,9 @@ const WLED_READS: usize = 1460;
 const DRGB_PIXELS: usize = (WLED_READS - 2) / 3;
 const DRGBW_PIXELS: usize = (WLED_READS - 2) / 4;
 const DNRGB_PIXELS: usize = (WLED_READS - 4) / 3;
+/// Largest IPv4 UDP payload that fits inside a 1500-byte Ethernet MTU (1500 - 20 IP - 8 UDP).
+const MAX_UNFRAGMENTED_UDP: usize = 1472;
+const RAW_RGB_PIXELS: usize = MAX_UNFRAGMENTED_UDP / 3;
 
 enum Layout {
     Osc(osc::Layout),
@@ -45,7 +48,7 @@ impl Layout {
             "DRGBW" if pixels <= DRGBW_PIXELS => 3,
             "DNRGB" => 4,
             "adaptive_smallest" if pixels <= 255 => 2,
-            "RGB (HyperHDR)" if pixels <= 500 => 0,
+            "RGB (HyperHDR)" if pixels <= RAW_RGB_PIXELS => 0,
             "DRGB" | "WARLS" | "DRGBW" | "adaptive_smallest" | "RGB (HyperHDR)" => {
                 if pixels <= DRGB_PIXELS { 2 } else { 4 }
             }

@@ -60,7 +60,7 @@ impl Protocol {
             Self::Drgb if count <= 1458 => 2,
             Self::Warls if count <= 765 => 1,
             Self::Drgbw if count <= 1092 => 3,
-            Self::Raw if count <= 1500 => 0,
+            Self::Raw if count <= 1470 => 0,
             Self::Dnrgb => 4,
             Self::Adaptive if count <= 765 => 2,
             _ => {
