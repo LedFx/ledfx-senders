@@ -505,7 +505,7 @@ jobs:
     # emulation is registered below only on those that do not. A native
     # 32-bit process sees an aarch64 kernel, as on 32-bit Raspberry Pi OS with
     # its default 64-bit kernel.
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     # Four Pythons of 10 minutes each, the slowest seen under QEMU took under 4.
     timeout-minutes: 50
     strategy:
