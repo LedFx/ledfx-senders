@@ -1,6 +1,6 @@
 """Send LED frames over E1.31, Art-Net, DDP and other LED protocols."""
 
-__version__ = "0.12.0"
+__version__ = "0.13.0"
 
 from led_protocols._sender import ColorOrder, Host, Sender, WhiteMode
 from led_protocols._validation import YeelightMethod
