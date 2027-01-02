@@ -46,6 +46,7 @@ fn state(frames_per_second: u32) -> State<Lamp> {
         sent: Vec::new(),
         next: Vec::new(),
         waiting: false,
+        again: false,
         request: Vec::new(),
         refusal: None,
         channels: Channels::default(),

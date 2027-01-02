@@ -466,6 +466,28 @@ def test_service_sends_the_newest_frame_when_the_pace_allows_it() -> None:
 
 
 @pytest.mark.parametrize("method", LAMPS)
+@pytest.mark.parametrize("color", [(200, 0, 0), BLACK])
+def test_service_now_tells_the_lamp_all_again_when_the_pace_allows_it(
+    method: YeelightMethod, color: Color
+) -> None:
+    setup = Setup(method)
+    setup.sender.service(now=True)
+    assert setup.new_packets() == []
+    setup.send((0, 0, 200))
+    setup.now += 1
+    # As if another program had then sent the first color again.
+    assert setup.send(color, is_lost=lambda: True)
+    setup.sender.service()
+    setup.sender.service(now=True)
+    setup.now += 0.5
+    setup.sender.service()
+    setup.deliver()
+    assert is_close(setup.shown, color)
+    setup.sender.service()
+    assert setup.new_packets() == []
+
+
+@pytest.mark.parametrize("method", LAMPS)
 def test_a_blackout_switches_the_light_off_at_any_pace(method: YeelightMethod) -> None:
     for blackout in (False, True):
         setup = Setup(method)

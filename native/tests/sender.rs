@@ -106,7 +106,7 @@ fn send_all<T: DatagramTransport>(s: &mut Sender<T>, now: f64) -> io::Result<boo
 }
 fn service<T: DatagramTransport>(s: &mut Sender<T>, now: f64) -> io::Result<bool> {
     NOW.set(now);
-    s.service()
+    s.service(false)
 }
 fn committed(s: &mut Sender<Script>) -> Vec<Vec<u8>> {
     s.universes.packets(Bank::Committed).1.to_vec()

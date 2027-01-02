@@ -586,6 +586,18 @@ def test_service_sends_every_led_where_a_frame_has_only_changes() -> None:
     assert not send_at(sender, bytes([0, 0, 0, 7, 8, 9]), 2.0)
 
 
+def test_service_now_sends_every_led_where_a_frame_has_only_changes() -> None:
+    sender = realtime("WARLS")
+    send_at(sender, bytes(6), 0)
+    send_at(sender, bytes([0, 0, 0, 7, 8, 9]), 0.5)
+    sender.service(now=True)
+    assert len(sender._engine.captures()) == 3
+    assert sender._engine.captures()[-1][0] == bytes([1, 2, 0, 0, 0, 0, 1, 7, 8, 9])
+    # The next frame has only its changes again.
+    send_at(sender, bytes([1, 0, 0, 7, 8, 9]), 0.6)
+    assert sender._engine.captures()[-1][0] == bytes([1, 2, 0, 1, 0, 0])
+
+
 def test_service_never_repeats_without_an_interval() -> None:
     sender = osc()
     assert sender.service_interval is None
@@ -593,6 +605,8 @@ def test_service_never_repeats_without_an_interval() -> None:
     CLOCK.now = 1e9
     sender.service()
     assert len(sender._engine.captures()) == 2
+    sender.service(now=True)
+    assert len(sender._engine.captures()) == 4
 
 
 @pytest.mark.parametrize(

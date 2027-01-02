@@ -152,12 +152,10 @@ impl Inner {
         Ok(())
     }
 
-    fn is_due(&self) -> bool {
+    fn is_due(&self, again: bool) -> bool {
         let now = self.clock.at(Instant::now());
-        !self.newest.is_empty()
-            && self
-                .sent_at
-                .is_none_or(|sent_at| now.duration_since(sent_at) >= due_after(SERVICE_INTERVAL))
+        let is_late = |sent_at| now.duration_since(sent_at) >= due_after(SERVICE_INTERVAL);
+        !self.newest.is_empty() && (again || self.sent_at.is_none_or(is_late))
     }
 }
 
@@ -361,9 +359,9 @@ impl HueEngine {
         })
     }
 
-    /// Read what the bridge has sent, and send the newest frame again if that is due.
-    /// While another thread uses the session there is nothing to do.
-    fn service_now(&self) -> Result<bool, HueError> {
+    /// Read what the bridge has sent, and send the newest frame again if that is due, or
+    /// with `again` in any case. While another thread uses the session there is nothing to do.
+    fn service_now(&self, again: bool) -> Result<bool, HueError> {
         self.with_cleanup(|| {
             let inner = &mut *match self.inner.try_lock() {
                 Ok(inner) => inner,
@@ -375,7 +373,7 @@ impl HueEngine {
             let result = (|| {
                 let client = inner.client.as_mut().ok_or(HueError::Lost)?;
                 client.service(Instant::now(), &self.cancel)?;
-                if !inner.is_due() {
+                if !inner.is_due(again) {
                     return Ok(false);
                 }
                 let limit = &mut Deadline::of_waiting(self.send_timeout);
@@ -504,8 +502,9 @@ impl HueEngine {
         self.send_input(py, input, kind)
     }
 
-    fn service(&self, py: Python<'_>) -> PyResult<bool> {
-        py.detach(|| self.service_now()).map_err(error)
+    #[pyo3(signature = (now=false))]
+    fn service(&self, py: Python<'_>, now: bool) -> PyResult<bool> {
+        py.detach(|| self.service_now(now)).map_err(error)
     }
 
     fn close(&self, py: Python<'_>, blackout: bool) -> PyResult<()> {
@@ -803,7 +802,7 @@ mod binding_tests {
             assert!(matches!(result, Err(HueError::Lost)));
             assert_eq!(holds_key(&engine), (true, LOST));
         }
-        assert!(matches!(engine.service_now(), Err(HueError::Lost)));
+        assert!(matches!(engine.service_now(false), Err(HueError::Lost)));
         assert_eq!(engine.inner.lock().unwrap().newest, [[2; 59]]);
     }
 

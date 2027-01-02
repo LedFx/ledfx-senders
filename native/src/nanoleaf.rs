@@ -54,6 +54,8 @@ struct State<T: DatagramTransport> {
     banks: Banks,
     /// Whether staging has a picture that has not gone out.
     unsent: bool,
+    /// Whether one ever went out, which is then in `committed`.
+    shown: bool,
     output: Output<T>,
 }
 impl<T: DatagramTransport> State<T> {
@@ -65,17 +67,23 @@ impl<T: DatagramTransport> State<T> {
         self.transmit()
     }
 
+    /// Send the newest picture, also if it went out already.
     fn transmit(&mut self) -> io::Result<()> {
-        self.output.send_frame(&self.banks.staging)?;
-        self.banks.commit();
-        self.unsent = false;
-        Ok(())
+        if self.unsent {
+            self.output.send_frame(&self.banks.staging)?;
+            self.banks.commit();
+            self.unsent = false;
+            self.shown = true;
+            Ok(())
+        } else {
+            self.output.send_frame(&self.banks.committed)
+        }
     }
 
-    /// Send the newest picture if it has not gone out. The panels keep one without being
-    /// told again.
-    fn service(&mut self) -> io::Result<bool> {
-        if !self.unsent || self.output.closed {
+    /// Send the newest picture if it has not gone out, or with `again`. The panels keep one
+    /// without being told again.
+    fn service(&mut self, again: bool) -> io::Result<bool> {
+        if !(self.unsent || again && self.shown) || self.output.closed {
             return Ok(false);
         }
         self.transmit().and(Ok(true))
@@ -135,6 +143,7 @@ impl NanoleafEngine {
             inner: Mutex::new(State {
                 banks,
                 unsent: false,
+                shown: false,
                 output,
             }),
             channels: ids.len() * 3,
@@ -155,9 +164,10 @@ impl NanoleafEngine {
         output.check_open()?;
         py.detach(|| output.transport.connect()).map_err(os_error)
     }
-    fn service(&self, py: Python<'_>) -> PyResult<bool> {
+    #[pyo3(signature = (now=false))]
+    fn service(&self, py: Python<'_>, now: bool) -> PyResult<bool> {
         let state = &mut *lock(py, &self.inner)?;
-        pace::work(py, state, self.channels, |state| state.service()).map_err(send_error)
+        pace::work(py, state, self.channels, |state| state.service(now)).map_err(send_error)
     }
     fn close(&self, py: Python<'_>, blackout: bool) -> PyResult<()> {
         let state = &mut *lock(py, &self.inner)?;
@@ -216,6 +226,7 @@ mod tests {
     fn rejected_datagram_does_not_commit_or_count_acceptance() {
         let mut state = State {
             unsent: false,
+            shown: false,
             banks: banks(1, &[7]).unwrap(),
             output: Output::new(Refuse, "127.0.0.1:60222".parse().unwrap()),
         };

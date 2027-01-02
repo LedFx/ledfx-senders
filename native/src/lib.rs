@@ -335,9 +335,10 @@ impl Engine {
         }
         py.detach(|| sender.transport.connect()).map_err(os_error)
     }
-    fn service(&self, py: Python<'_>) -> PyResult<bool> {
+    #[pyo3(signature = (now=false))]
+    fn service(&self, py: Python<'_>, now: bool) -> PyResult<bool> {
         let sender = &mut *lock(py, &self.inner)?;
-        pace::work(py, sender, 0, |sender| sender.service()).map_err(send_error)
+        pace::work(py, sender, 0, |sender| sender.service(now)).map_err(send_error)
     }
     /// Gives the error if the end of the streams can't go out.
     fn close(&self, py: Python<'_>, blackout: bool) -> PyResult<Option<String>> {

@@ -250,27 +250,27 @@ fn service_sends_every_led_of_the_newest_picture() {
     for mode in ["WARLS", "adaptive_smallest", "DNRGB"] {
         let mut s = state(4, false);
         s.layout = Layout::realtime(4, mode, 1, Color::RGB).unwrap();
-        assert!(!s.service(at(9.0)).unwrap());
+        assert!(!s.service(at(9.0), false).unwrap());
         s.send(at(10.0)).unwrap();
         let whole = s.committed.clone();
-        assert!(!s.service(at(10.1)).unwrap());
+        assert!(!s.service(at(10.1), false).unwrap());
         // One that failed is due at once, and until it goes out.
         s.current.bytes = vec![43; 12];
         s.output.transport.prefix = 0;
         assert!(s.send(at(10.1)).is_err());
-        assert!(s.service(at(10.2)).is_err());
+        assert!(s.service(at(10.2), false).is_err());
         assert_eq!((s.last, s.last_whole), (Some(at(10.0)), Some(at(10.0))));
         s.output.transport.prefix = 1024;
-        assert!(s.service(at(10.3)).unwrap());
+        assert!(s.service(at(10.3), false).unwrap());
         assert_eq!(s.committed[0].len(), whole[0].len(), "{mode}");
         assert!(s.committed[0].ends_with(&[43; 3]), "{mode}");
         assert_eq!((s.last, s.last_whole), (Some(at(10.3)), Some(at(10.3))));
-        assert!(!s.service(at(10.69)).unwrap());
+        assert!(!s.service(at(10.69), false).unwrap());
         // A still picture is left out after it, as after a frame.
         s.current.bytes = vec![43; 12];
         assert!(!s.send(at(10.69)).unwrap());
-        assert!(s.service(at(10.71)).unwrap());
+        assert!(s.service(at(10.71), false).unwrap());
         s.close(false);
-        assert!(!s.service(at(20.0)).unwrap());
+        assert!(!s.service(at(20.0), false).unwrap());
     }
 }

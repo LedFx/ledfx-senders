@@ -120,6 +120,55 @@ def test_an_unchanged_picture_goes_out_three_times_and_then_when_it_is_due() -> 
     assert len(syncs) == 8
 
 
+def test_service_now_counts_as_a_repeat() -> None:
+    sender = make_sender()
+    frame = bytes([1, 2, 3])
+    assert send_at(sender, frame, 0)
+    CLOCK.now = 0.1
+    for _ in range(2):
+        sender.service(now=True)
+    assert not send_at(sender, frame, 0.2)
+    sender.service(now=True)
+    assert not send_at(sender, frame, 0.99)
+    assert send_at(sender, frame, 1.01)
+    assert send_at(sender, bytes(3), 1.02)
+    data = [p for p, _ in sender._engine.captures() if len(p) == 638]
+    assert [p[111] for p in data[::3]] == list(range(6))
+
+
+def test_a_new_sender_shows_its_picture_again_after_the_old_one_went_dark() -> None:
+    """Two senders of one universe, and a light that follows every packet."""
+    CLOCK.now = 0.0
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as light:
+        light.bind(("127.0.0.1", 0))
+        light.settimeout(5)
+        wire = Wire(receiver=f"127.0.0.1:{light.getsockname()[1]}", clock=CLOCK)
+
+        def shows(packets: int) -> bytes:
+            data = b""
+            while packets:
+                packet = light.recv(2048)
+                if len(packet) == 638:
+                    packets -= 1
+                    if not packet[112] & 0x40:
+                        data = packet[126:129]
+            return data
+
+        old, new = [
+            captured(lambda: E131Sender("192.0.2.10", 1, universe=1), wire)
+            for _ in range(2)
+        ]
+        old.send(b"old")
+        assert [new.send(b"new") for _ in range(4)] == [True, True, True, False]
+        assert shows(4) == b"new"
+        old.close(blackout=True)
+        assert shows(6) == bytes(3)
+        assert not new.send(b"new")
+        new.service(now=True)
+        assert shows(1) == b"new"
+        new.close()
+
+
 def test_a_change_in_one_light_sends_the_picture_of_all() -> None:
     sender = captured(lambda: SharedE131Sender("127.0.0.1"))
     CLOCK.now = 0.0

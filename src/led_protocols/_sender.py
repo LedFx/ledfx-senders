@@ -85,7 +85,7 @@ def _light_colors(color_order: ColorOrder, white_mode: WhiteMode | None) -> None
 
 class _Engine(Protocol):
     def connect(self) -> object: ...
-    def service(self) -> bool: ...
+    def service(self, now: bool = False) -> bool: ...
     def close(self, blackout: bool) -> str | None: ...
     @property
     def connected(self) -> bool: ...
@@ -148,16 +148,19 @@ class _Output(ABC):
         _seconds(timeout, "timeout")
         self._engine.connect()
 
-    def service(self) -> None:
+    def service(self, *, now: bool = False) -> None:
         """Keep the light awake: send the newest frame again if that is due.
 
         Call it once in service_interval, or more often. It is due after four fifths of
         that since a frame went out. One that send() could not send goes out at once, and
         one that it had to drop as soon as the light can take it.
 
+        With now it is due in any case, for a light that somebody else has sent something.
+        If the light can't take it yet, a later send() or service() sends it.
+
         Does nothing before the first frame and after close(). Raises what send raises.
         """
-        self._engine.service()
+        self._engine.service(now)
 
     def close(self, *, blackout: bool = False) -> None:
         """Wait for a call of another thread, and end the sender for good.

@@ -182,11 +182,12 @@ impl<T: DatagramTransport> State<T> {
         Ok(())
     }
 
-    /// Send the newest picture if that is due: at once if it has not gone out yet.
-    fn service(&mut self) -> io::Result<bool> {
+    /// Send the newest picture if that is due: at once if it has not gone out yet, or with
+    /// `again`.
+    fn service(&mut self, again: bool) -> io::Result<bool> {
         let repeat = || {
             self.last.is_some_and(|last| {
-                self.clock.at(Instant::now()) - last >= due_after(SERVICE_INTERVAL)
+                again || self.clock.at(Instant::now()) - last >= due_after(SERVICE_INTERVAL)
             })
         };
         if self.output.closed || !(self.unsent || repeat()) {
@@ -291,9 +292,10 @@ impl TwinklyEngine {
         output.check_open()?;
         py.detach(|| output.transport.connect()).map_err(os_error)
     }
-    fn service(&self, py: Python<'_>) -> PyResult<bool> {
+    #[pyo3(signature = (now=false))]
+    fn service(&self, py: Python<'_>, now: bool) -> PyResult<bool> {
         let state = &mut *lock(py, &self.inner)?;
-        pace::work(py, state, self.channels, |state| state.service()).map_err(os_error)
+        pace::work(py, state, self.channels, |state| state.service(now)).map_err(os_error)
     }
     fn close(&self, py: Python<'_>, blackout: bool) -> PyResult<()> {
         let state = &mut *lock(py, &self.inner)?;

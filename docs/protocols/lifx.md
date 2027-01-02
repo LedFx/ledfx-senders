@@ -54,7 +54,8 @@ chain of tiles.
 
 If the last frame of your program is a dropped one, the light goes on showing an older one. Call
 `service()` then: it sends the newest frame once the light has answered, or once its answer is 0.8
-seconds late. It does nothing if that frame went out already.
+seconds late. It does nothing if that frame went out already, unless you
+[ask for that](../senders.md#after-another-program).
 
 ## Levels and packets
 

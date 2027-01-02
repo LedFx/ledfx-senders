@@ -13,6 +13,12 @@ pub use crate::lifx::fuzz as lifx;
 pub use crate::wiz::fuzz as wiz;
 pub use crate::yeelight::fuzz as yeelight;
 
+/// What a step calls of a LIFX or WiZ light.
+pub enum Call<const N: usize> {
+    Send([u8; N]),
+    Service { now: bool },
+}
+
 /// A light on a wire of memory: what it answers, and what it got.
 #[derive(Default)]
 pub struct Light {

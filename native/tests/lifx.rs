@@ -92,14 +92,14 @@ fn the_newest_dropped_frame_goes_out_once_the_light_has_answered() {
         state.channels.test_bytes(vec![level; 3]);
         assert_eq!(state.send(now).unwrap(), level <= 2);
     }
-    assert!(!state.service(now).unwrap());
+    assert!(!state.service(now, false).unwrap());
     let right = answer(ACKNOWLEDGEMENT, SOURCE_ID, 0);
     state.output.transport.answers.push_back(right);
-    assert!(state.service(now).unwrap());
+    assert!(state.service(now, false).unwrap());
     let last = state.output.transport.sent.last().unwrap();
     assert!(last[state.packets.colors_at..].starts_with(&color([4; 3])));
     // Nothing waits any more, also not after a whole second.
-    assert!(!state.service(now + Duration::from_secs(9)).unwrap());
+    assert!(!state.service(now + Duration::from_secs(9), false).unwrap());
     assert_eq!(state.output.transport.sent.len(), 3);
 }
 

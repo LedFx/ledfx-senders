@@ -338,9 +338,9 @@ impl<T: DatagramTransport> Sender<T> {
         self.unsent = false;
         Ok(picture)
     }
-    /// Announce the universes, and send the newest picture again, when that is due. Says
-    /// whether the picture went out.
-    pub fn service(&mut self) -> io::Result<bool> {
+    /// Announce the universes, and send the newest picture again, when that is due, or with
+    /// `again` in any case. Says whether the picture went out.
+    pub fn service(&mut self, again: bool) -> io::Result<bool> {
         if self.closed {
             return Ok(false);
         }
@@ -355,7 +355,7 @@ impl<T: DatagramTransport> Sender<T> {
             return self.transmit_staging(now, deadline);
         }
         let sending = |u: &Universe| u.used;
-        if !self.due(time) || !self.universes.all().iter().any(sending) {
+        if !(again || self.due(time)) || !self.universes.all().iter().any(sending) {
             return Ok(false);
         }
         self.transmit(Bank::Committed, false, deadline, sending)?;

@@ -254,10 +254,11 @@ impl<T: DatagramTransport> State<T> {
         Ok(true)
     }
 
-    /// Send the newest picture if that is due: at once if it has not gone out yet.
-    fn service(&mut self, now: Instant) -> io::Result<bool> {
+    /// Send the newest picture if that is due: at once if it has not gone out yet, or with
+    /// `again`.
+    fn service(&mut self, now: Instant, again: bool) -> io::Result<bool> {
         let over = |interval| self.last.is_none_or(|t| now - t >= due_after(interval));
-        let due = !self.sent || self.interval.is_some_and(over);
+        let due = again || !self.sent || self.interval.is_some_and(over);
         if !self.given || self.output.closed || !due {
             return Ok(false);
         }
@@ -407,9 +408,10 @@ impl StatefulEngine {
         output.check_open()?;
         py.detach(|| output.transport.connect()).map_err(send_error)
     }
-    fn service(&self, py: Python<'_>) -> PyResult<bool> {
+    #[pyo3(signature = (now=false))]
+    fn service(&self, py: Python<'_>, now: bool) -> PyResult<bool> {
         let s = &mut *lock(py, &self.inner)?;
-        pace::work(py, s, self.count, |s| s.service(s.now())).map_err(send_error)
+        pace::work(py, s, self.count, |s| s.service(s.now(), now)).map_err(send_error)
     }
     fn frame_counters(&self, py: Python<'_>) -> PyResult<(u64, u64, u64)> {
         let s = lock(py, &self.inner)?;

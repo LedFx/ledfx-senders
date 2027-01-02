@@ -628,6 +628,7 @@ def test_service_sends_the_newest_frame_again_as_fast_as_the_bridge_passes_it_on
     sender = captured(lambda: make_sender(oracle.port), wire)
     sender.connect()
     sender.service()
+    sender.service(now=True)
     oracle.expect_no_plaintext(0.03)
     sender.send(bytes([1, 2, 3]))
     sender.send(bytes([4, 5, 6]))
@@ -639,9 +640,11 @@ def test_service_sends_the_newest_frame_again_as_fast_as_the_bridge_passes_it_on
     sender.service()
     now = 0.08
     sender.service()
+    sender.service(now=True)
     sender.close()
-    colors = [message[53::2] for message in messages(oracle.receive(59 * 4, 2))]
-    assert colors == [bytes([1, 2, 3]), *[bytes([4, 5, 6])] * 3]
+    sender.service(now=True)
+    colors = [message[53::2] for message in messages(oracle.receive(59 * 5, 2))]
+    assert colors == [bytes([1, 2, 3]), *[bytes([4, 5, 6])] * 4]
 
 
 @pytest.mark.hue_oracle

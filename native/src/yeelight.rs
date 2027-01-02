@@ -343,14 +343,18 @@ impl<T: DatagramTransport> State<T> {
         let pixels = self.channels.convert().map_err(SendError::Frame)?;
         let light = Light::new([pixels[0], pixels[1], pixels[2]]);
         self.wanted = Some(light.map_or(Shown::Off, Shown::Lit));
-        self.service(now).map_err(SendError::Transport)
+        self.service(now, false).map_err(SendError::Transport)
     }
 
     /// Send the newest frame, and the keep-alive when it is time. Returns whether the
     /// frame went out: not without a session, nor if the lamp shows it or had one just now.
-    fn service(&mut self, now: f64) -> io::Result<bool> {
+    /// With `again` it goes out as if the lamp showed something else.
+    fn service(&mut self, now: f64, again: bool) -> io::Result<bool> {
         if self.output.closed {
             return Ok(false);
+        }
+        if again {
+            self.shown = Shown::Unknown;
         }
         self.receive()?;
         if self.token.is_none() {
@@ -500,9 +504,13 @@ impl YeelightEngine {
         py.detach(|| engine.state.connect(engine.now()))
             .map_err(os_error)
     }
-    fn service(&self, py: Python<'_>) -> PyResult<bool> {
+    #[pyo3(signature = (now=false))]
+    fn service(&self, py: Python<'_>, now: bool) -> PyResult<bool> {
         let engine = &mut *lock(py, &self.inner)?;
-        pace::work(py, engine, 3, |engine| engine.state.service(engine.now())).map_err(os_error)
+        pace::work(py, engine, 3, |engine| {
+            engine.state.service(engine.now(), now)
+        })
+        .map_err(os_error)
     }
     /// What `receive` does with a datagram, for a transport that has none.
     fn _test_answer(&self, py: Python<'_>, answer: &[u8]) -> PyResult<()> {

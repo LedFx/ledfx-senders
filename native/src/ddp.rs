@@ -56,7 +56,9 @@ struct State<T: DatagramTransport> {
     clock: Clock,
     /// Whether staging has a picture that has not gone out.
     unsent: bool,
-    /// When a picture last went out.
+    /// Whether one ever went out, which is then in `committed`.
+    shown: bool,
+    /// When that was.
     last: Option<Instant>,
     /// After how long without one `service` repeats it, if ever.
     service_interval: Option<Duration>,
@@ -89,13 +91,16 @@ impl<T: DatagramTransport> State<T> {
         if self.unsent {
             self.banks.commit();
             self.unsent = false;
+            self.shown = true;
         }
         Ok(())
     }
 
-    /// Send the newest picture if that is due: at once if it has not gone out yet.
-    fn service(&mut self) -> io::Result<bool> {
+    /// Send the newest picture if that is due: at once if it has not gone out yet, or with
+    /// `again`.
+    fn service(&mut self, again: bool) -> io::Result<bool> {
         let repeat = match (self.last, self.service_interval) {
+            _ if again => self.shown,
             (Some(last), Some(interval)) => {
                 self.clock.at(Instant::now()) - last >= due_after(interval)
             }
@@ -193,6 +198,7 @@ impl PacketEngine {
                 sequence: 1,
                 clock: Clock::new(clock.map(python_clock)),
                 unsent: false,
+                shown: false,
                 last: None,
                 service_interval,
             }),
@@ -215,9 +221,10 @@ impl PacketEngine {
         output.check_open()?;
         py.detach(|| output.transport.connect()).map_err(send_error)
     }
-    fn service(&self, py: Python<'_>) -> PyResult<bool> {
+    #[pyo3(signature = (now=false))]
+    fn service(&self, py: Python<'_>, now: bool) -> PyResult<bool> {
         let s = &mut *lock(py, &self.inner)?;
-        pace::work(py, s, self.channels, |s| s.service()).map_err(send_error)
+        pace::work(py, s, self.channels, |s| s.service(now)).map_err(send_error)
     }
     fn close(&self, py: Python<'_>, blackout: bool) -> PyResult<()> {
         let s = &mut *lock(py, &self.inner)?;

@@ -69,7 +69,7 @@ Making a sender checks its arguments and opens no socket.
 - `service()` reads what the bridge has sent, such as the end of the session, and sends the last frame
   again if none went out for 0.032 seconds. That is four fifths of `service_interval`, which is 0.04
   seconds, so a call that comes a little early is not in vain. It does nothing while another
-  thread uses the sender.
+  thread uses the sender, also with `now=True`.
 - `close(blackout=False)` ends the session, and also a `connect` or `send` that waits in another
   thread. It takes `close_timeout` at most, and raises nothing if the bridge is gone.
 

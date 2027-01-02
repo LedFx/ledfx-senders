@@ -187,7 +187,8 @@ sync packets the data packets have the Force_Synchronization mark, so their opti
 not 0.
 
 In 0.12 `service()` of sACN repeated the last frame that went out. Now it sends the newest, also if
-that one failed.
+that one failed. Its `now` was a time. In 0.13 `service(now=True)` sends the frame
+[whether it is due or not](senders.md#after-another-program), and a time raises `TypeError`.
 
 sACN follows ANSI E1.31-2025 in two more points:
 

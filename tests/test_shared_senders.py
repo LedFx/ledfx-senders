@@ -1061,6 +1061,37 @@ def test_a_shared_sender_is_used_like_every_other(make: Callable[[], Output]) ->
 
 
 @PROTOCOLS
+def test_service_now_shows_the_picture_of_all_lights_again(
+    make: Callable[[], Output],
+) -> None:
+    output = make()
+    CLOCK.now = 0.0
+    lights = [output.add(1, universe=universe) for universe in (1, 2)]
+    output.sender.service(now=True)
+    assert output.levels() == []
+    for light in lights:
+        light.fill(b"abc")
+    output.sender.service(now=True)
+    assert output.levels() == []  # Nothing was sent yet.
+    while output.sender.send() and CLOCK.now < 0.5:
+        CLOCK.now += 0.1
+    output.levels()
+    lights[0].fill(b"new")  # It waits for send().
+    output.sender.service(now=True)
+    assert [(u, levels[:3]) for u, levels in output.levels()] == [
+        (1, b"abc"),
+        (2, b"abc"),
+    ]
+    output.sender.service()
+    assert output.levels() == []
+    output.sender.send()
+    assert [levels[:3] for _, levels in output.levels()] == [b"new", b"abc"]
+    output.sender.close()
+    output.sender.service(now=True)
+    assert output.levels() == []
+
+
+@PROTOCOLS
 def test_a_light_that_goes_puts_no_service_off(make: Callable[[], Output]) -> None:
     output = make()
     stays, goes = output.add(1, universe=1), output.add(1, universe=2)

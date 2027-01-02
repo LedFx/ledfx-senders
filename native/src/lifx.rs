@@ -330,8 +330,10 @@ impl<T: DatagramTransport> State<T> {
     }
 
     /// Send the newest frame if it did not go out, because the light was behind or gone. It
-    /// keeps a picture without being told again.
-    fn service(&mut self, now: Instant) -> io::Result<bool> {
+    /// keeps a picture without being told again. With `again` the frame counts as one that
+    /// did not go out.
+    fn service(&mut self, now: Instant, again: bool) -> io::Result<bool> {
+        self.waiting |= again && !self.newest.is_empty();
         if !self.waiting || self.output.closed {
             return Ok(false);
         }
@@ -437,10 +439,11 @@ impl LifxEngine {
         output.check_open()?;
         py.detach(|| output.transport.connect()).map_err(os_error)
     }
-    fn service(&self, py: Python<'_>) -> PyResult<bool> {
+    #[pyo3(signature = (now=false))]
+    fn service(&self, py: Python<'_>, now: bool) -> PyResult<bool> {
         let state = &mut *lock(py, &self.inner)?;
         pace::work(py, state, self.channels, |state| {
-            state.service(state.clock.at(Instant::now()))
+            state.service(state.clock.at(Instant::now()), now)
         })
         .map_err(os_error)
     }

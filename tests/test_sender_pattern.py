@@ -163,6 +163,7 @@ def test_close_works_twice_and_ends_the_sender(light: Sender) -> None:
     with pytest.raises(RuntimeError, match="sender closed"):
         light.connect()
     light.service()
+    light.service(now=True)
     assert sent(light) == []
 
 
@@ -183,12 +184,13 @@ def test_connect_opens_the_way_and_so_does_send(name: str) -> None:
             assert not sender.connected
 
 
+@pytest.mark.parametrize("now", [False, True])
 def test_service_before_the_first_frame_sends_nothing(
-    light: Sender, clock: Clock
+    light: Sender, clock: Clock, now: bool
 ) -> None:
-    light.service()
+    light.service(now=now)
     clock.now += 1000
-    light.service()
+    light.service(now=now)
     assert sent(light) == []
 
 
@@ -219,6 +221,82 @@ def test_service_repeats_the_newest_picture_when_it_is_due(
     if name in SEQUENCE:
         first, *others = [packet[SEQUENCE[name]] for packet in picture_packets(light)]
         assert others == [first + 1, first + 2, first + 3]
+
+
+def test_service_now_sends_the_newest_picture_again_although_it_is_not_due(
+    name: str, light: Sender, clock: Clock
+) -> None:
+    light.send(FRAME[::-1])
+    clock.now += 1.01
+    # Art-Net and DDP send each of them, sACN three.
+    for _ in range(5):
+        light.send(FRAME)
+    # LIFX takes two frames a second from a light that doesn't answer, and WiZ 20.
+    clock.now += 1.01 if name == "LifxSender" else 0.06
+    light.service()  # LIFX has dropped some, so there it sends the newest.
+    before = pictures(light)
+    assert before[-1] == FRAME
+    light.service()
+    assert pictures(light) == before
+    light.service(now=True)
+    assert pictures(light) == [*before, FRAME]
+    light.service()
+    assert pictures(light) == [*before, FRAME]
+    if name in SEQUENCE:
+        *_, last, again = [packet[SEQUENCE[name]] for packet in picture_packets(light)]
+        assert again == last + 1
+
+
+def test_service_now_puts_the_next_repeat_off(
+    name: str, light: Sender, clock: Clock
+) -> None:
+    light.send(FRAME)
+    clock.now += 0.3
+    light.service(now=True)
+    assert pictures(light) == [FRAME] * 2
+    interval = light.service_interval
+    if name in KEEPERS or interval is None:
+        return
+    due = SACN_DUE if name == "E131Sender" else interval * 0.8
+    clock.now += due - 0.01
+    light.service()
+    assert pictures(light) == [FRAME] * 2
+    clock.now += 0.02
+    light.service()
+    assert pictures(light) == [FRAME] * 3
+
+
+@pytest.mark.parametrize("name", ["LifxSender", "WizSender"])
+@pytest.mark.parametrize("by_service", [True, False], ids=["service", "send"])
+def test_service_now_waits_for_the_pace_of_the_light(
+    light: Sender, clock: Clock, by_service: bool
+) -> None:
+    while light.send(FRAME):  # A LIFX light is behind after two frames.
+        pass
+    shown = pictures(light)
+    for _ in range(3):
+        light.service(now=True)
+    assert pictures(light) == shown
+    clock.now += 1.01 if isinstance(light, LifxSender) else 0.06
+    for _ in range(2 if by_service else 1):
+        if by_service:
+            light.service()
+        else:
+            assert light.send(FRAME)
+    assert pictures(light) == [*shown, FRAME]
+
+
+def test_service_takes_no_time_as_in_0_12(light: Sender) -> None:
+    light.send(FRAME)
+    service: Callable[..., None] = light.service
+    for call in (
+        lambda: service(1.5),
+        lambda: service(now=1.5),
+        lambda: service(now=None),
+    ):
+        with pytest.raises(TypeError):
+            call()
+    assert pictures(light) == [FRAME]
 
 
 @pytest.mark.parametrize("name", ["LifxSender", "WizSender"])
@@ -274,8 +352,9 @@ def test_a_refused_frame_is_not_what_service_repeats(
     assert set(pictures(light)) == {FRAME}
 
 
+@pytest.mark.parametrize("now", [False, True])
 def test_service_sends_the_newest_frame_also_if_it_failed(
-    name: str, clock: Clock
+    name: str, clock: Clock, now: bool
 ) -> None:
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as receiver:
         receiver.bind(("127.0.0.1", 0))
@@ -295,7 +374,8 @@ def test_service_sends_the_newest_frame_also_if_it_failed(
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as receiver:
         receiver.bind(address)
         receiver.settimeout(0.3)
-        for _ in range(3):
+        sender.service(now=now)
+        for _ in range(2):
             sender.service()  # It is due at once, and then no more.
         arrived: list[bytes] = []
         with contextlib.suppress(TimeoutError):
@@ -328,15 +408,17 @@ def test_a_blackout_gives_up_quietly_if_the_light_is_gone(gone: Sender) -> None:
     assert gone.closed
 
 
-def test_service_raises_what_send_raises(name: str, gone: Sender, clock: Clock) -> None:
-    if name in KEEPERS:
+@pytest.mark.parametrize("now", [False, True])
+def test_service_raises_what_send_raises(
+    name: str, gone: Sender, clock: Clock, now: bool
+) -> None:
+    if name in KEEPERS and not now:
         pytest.skip("nothing to send")
     gone.send(FRAME)
-    assert gone.service_interval is not None
     with pytest.raises(ConnectionRefusedError):
         for _ in range(SECONDS * 100):
-            clock.now += gone.service_interval
-            gone.service()
+            clock.now += gone.service_interval or 1
+            gone.service(now=now)
             time.sleep(0.01)
 
 

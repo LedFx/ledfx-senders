@@ -13,7 +13,8 @@ with NanoleafSender("192.0.2.10", panels) as light:
 
 It is used [like every sender](../senders.md), with the numbers of the panels in place of how many
 there are. `service_interval` is `None`: the maker's document names no time after which the panels
-let go. Call `service()` only after a `send` that raised an `OSError`: it sends that frame.
+let go. Call `service()` only after a `send` that raised an `OSError`: it sends that frame. Or call it with
+`now=True` [after another program](../senders.md#after-another-program).
 
 | Argument | Default | |
 | --- | --- | --- |

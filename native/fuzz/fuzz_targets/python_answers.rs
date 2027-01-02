@@ -1,7 +1,7 @@
 //! What a LIFX, Yeelight or WiZ light answers, or anybody else who can write to our port.
 #![no_main]
 use arbitrary::Arbitrary;
-use led_protocols::fuzz::{lifx, wiz, yeelight};
+use led_protocols::fuzz::{Call, lifx, wiz, yeelight};
 use libfuzzer_sys::fuzz_target;
 
 /// An answer in the form of its protocol with something wrong in it, or just bytes.
@@ -84,9 +84,13 @@ struct Step {
     pause: u16,
 }
 impl Step {
-    /// Whether a LIFX or WiZ light gets a frame. Else it is `service`.
-    fn sends(&self) -> bool {
-        self.call % 4 != 2
+    /// For a LIFX or WiZ light.
+    fn call<const N: usize>(&self, color: [u8; N]) -> Call<N> {
+        match self.call % 8 {
+            2 => Call::Service { now: false },
+            6 => Call::Service { now: true },
+            _ => Call::Send(color),
+        }
     }
 }
 
@@ -107,7 +111,7 @@ fuzz_target!(|input: Input| {
     match input.light % 3 {
         0 => {
             let steps: Vec<_> = steps
-                .map(|s| (answers(s), s.sends().then_some(s.color), s.pause))
+                .map(|s| (answers(s), s.call(s.color), s.pause))
                 .collect();
             lifx::run(input.source, &steps);
         }
@@ -116,7 +120,9 @@ fuzz_target!(|input: Input| {
                 .map(|s| {
                     let call = match s.call % 8 {
                         1 => yeelight::Call::Connect,
-                        2 => yeelight::Call::Service,
+                        2 => yeelight::Call::Service {
+                            now: s.call & 8 != 0,
+                        },
                         4 => yeelight::Call::Connected,
                         _ => yeelight::Call::Send(three(s.color)),
                     };
@@ -127,7 +133,7 @@ fuzz_target!(|input: Input| {
         }
         _ => {
             let steps: Vec<_> = steps
-                .map(|s| (answers(s), s.sends().then_some(three(s.color)), s.pause))
+                .map(|s| (answers(s), s.call(three(s.color)), s.pause))
                 .collect();
             wiz::run(input.key, &steps);
         }

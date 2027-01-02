@@ -9,7 +9,7 @@
 //!   `Input` outlives the lock, and the copy goes into `encoders::Channels` or `Banks`).
 //!   Then, in `pace::work`, it converts it, fills the packets and calls
 //!   `Output::send_frame`. `send_common` does that for `Input::common`;
-//! - `connect`, `service` and `close(blackout)` are what `Sender` in `_sender.py` calls.
+//! - `connect`, `service(now)` and `close(blackout)` are what `Sender` in `_sender.py` calls.
 //!   `ddp.rs` has them all. `lock`, `Output::check_open`, `Output::connected`, `Output::close`,
 //!   `Transport::captures` and `TestLockGate::hold_lock` are all that the methods need.
 //!

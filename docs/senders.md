@@ -39,7 +39,7 @@ Some lights need more, or something else:
 | --- | --- |
 | `send(frame)` | Sends a [frame](frames.md). Gives `True` if something went out, and `False` if the sender left the frame out, as unchanged or as too early. If the system takes no more packets, it waits [200 ms at most](sending.md) and then raises [`OSError`](errors.md). |
 | `connect(timeout=5.0)` | Opens the way to the light. `with` does it, and so does the first `send`, but [not for Hue and Yeelight](#lights-with-a-session). |
-| `service()` | Sends the newest frame again if that is due. See below. |
+| `service(now=False)` | Sends the newest frame again if that is due. See below. |
 | `service_interval` | How often to call `service()` at least, in seconds, or `None` if never. |
 | `close(blackout=False)` | Ends the sender for good. `with` does it. The light keeps what it shows, but sACN [ends its stream](protocols/e131.md#synchronization-discovery-and-the-end). |
 | `connected` | Whether the way to the light is open. With Hue and Yeelight that is a session. With the others it doesn't say that the light is there. |
@@ -77,9 +77,34 @@ doesn't wait for that if the newest frame has not gone out yet:
 A frame that `send` refused with a `ValueError` doesn't count. Before the first frame and after
 `close()` `service` does nothing. It raises [the errors of `send`](errors.md).
 
-Two protocols differ. LIFX lights keep their picture, so `service` only sends them a frame that they
+Two protocols differ. LIFX lights keep their picture, so `service()` only sends them a frame that they
 have not had yet. And sACN needs the calls also while frames go out, to
 [announce its universes](protocols/e131.md#synchronization-discovery-and-the-end).
+
+### After another program
+
+If another program or another sender has written to the same light, it shows their picture until your
+next frame goes out. That can take a while if your picture stands still: some senders leave out a frame
+that hasn't changed, and a repeat isn't due yet. `service(now=True)` sends the newest frame again at
+once. For example, when one sender takes over from another:
+
+```python
+from led_protocols import E131Sender
+
+frame = bytes([255, 0, 0]) * 100
+old = E131Sender("192.0.2.10", 100)
+old.send(frame)
+
+new = E131Sender("192.0.2.10", 100, priority=120)
+new.send(frame)
+old.close(blackout=True)  # its last packets are dark
+new.service(now=True)
+new.close()
+```
+
+Every sender has it, also those whose `service_interval` is `None`. All else stays as above: it
+does nothing before the first frame, and the next repeat is due as after any frame. WiZ, LIFX and
+Yeelight lights that can't take the frame yet get it with a later `send` or `service`.
 
 ## Lights with a session
 

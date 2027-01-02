@@ -188,8 +188,9 @@ impl<T: DatagramTransport> State<T> {
         }
         Ok(picture)
     }
-    /// Send the newest picture again when that is due. Says whether it went out.
-    fn service(&mut self) -> io::Result<bool> {
+    /// Send the newest picture again when that is due, or with `again` in any case. Says
+    /// whether it went out.
+    fn service(&mut self, again: bool) -> io::Result<bool> {
         if self.output.closed {
             return Ok(false);
         }
@@ -198,7 +199,7 @@ impl<T: DatagramTransport> State<T> {
             return self.transmit_staging(now);
         }
         let time = self.clock.at(now);
-        let is_early = |last| time - last < due_after(SERVICE_INTERVAL);
+        let is_early = |last| !again && time - last < due_after(SERVICE_INTERVAL);
         if self.last.is_none_or(is_early) {
             return Ok(false);
         }
@@ -524,9 +525,10 @@ impl ArtNetEngine {
         output.check_open()?;
         py.detach(|| output.transport.connect()).map_err(os_error)
     }
-    fn service(&self, py: Python<'_>) -> PyResult<bool> {
+    #[pyo3(signature = (now=false))]
+    fn service(&self, py: Python<'_>, now: bool) -> PyResult<bool> {
         let s = &mut *lock(py, &self.inner)?;
-        pace::work(py, s, 0, |s| s.service()).map_err(os_error)
+        pace::work(py, s, 0, |s| s.service(now)).map_err(os_error)
     }
     /// Gives the error if the dark picture can't go out.
     fn close(&self, py: Python<'_>, blackout: bool) -> PyResult<Option<String>> {

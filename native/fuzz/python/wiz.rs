@@ -1,6 +1,7 @@
-//! A WiZ lamp that answers anything, against a plain search for its error.
+//! A WiZ lamp that answers anything, against a plain search for its error and a model of when
+//! it is told a picture.
 use super::*;
-use crate::fuzz::Light;
+use crate::fuzz::{Call, Light};
 
 /// The number after the first `"code":` that follows the first `"error"`.
 fn code(answer: &[u8]) -> Option<i32> {
@@ -17,9 +18,9 @@ fn code(answer: &[u8]) -> Option<i32> {
     digits.parse().ok()
 }
 
-/// Each step: what the lamp answers before a call, the color to send or None for `service`,
-/// and milliseconds since the last one.
-pub fn run(key: Option<[u8; 16]>, steps: &[(Vec<Vec<u8>>, Option<[u8; 3]>, u16)]) {
+/// Each step: what the lamp answers before a call, the call, and milliseconds since the last
+/// one.
+pub fn run(key: Option<[u8; 16]>, steps: &[(Vec<Vec<u8>>, Call<3>, u16)]) {
     let mut state = State {
         layout: Layout::new(None, FIRST_CUSTOM_SCENE, 10, false).unwrap(),
         key: key.map(|key| hmac::Key::new(hmac::HMAC_SHA256, &key)),
@@ -30,6 +31,7 @@ pub fn run(key: Option<[u8; 16]>, steps: &[(Vec<Vec<u8>>, Option<[u8; 3]>, u16)]
         sent: Vec::new(),
         next: Vec::new(),
         waiting: false,
+        again: false,
         request: Vec::new(),
         refusal: None,
         channels: Channels::default(),
@@ -37,9 +39,14 @@ pub fn run(key: Option<[u8; 16]>, steps: &[(Vec<Vec<u8>>, Option<[u8; 3]>, u16)]
         clock: Clock::new(None),
     };
     let start = Instant::now();
-    let (mut now, mut expected, mut has_frame) = (0, None, false);
+    let (mut now, mut expected) = (0, None);
+    // The model: the newest picture, the one that the lamp was told last and when, and
+    // whether `service` was asked for it since.
+    let mut newest: Option<Vec<u8>> = None;
+    let mut told: Option<(Vec<u8>, u64)> = None;
+    let mut asked = false;
     let mut unread: Vec<Vec<u8>> = Vec::new();
-    for (answers, color, pause) in steps {
+    for (answers, call, pause) in steps {
         now += u64::from(*pause);
         let time = start + Duration::from_millis(now);
         state
@@ -49,18 +56,39 @@ pub fn run(key: Option<[u8; 16]>, steps: &[(Vec<Vec<u8>>, Option<[u8; 3]>, u16)]
             .extend(answers.iter().cloned());
         unread.extend(answers.iter().cloned());
         let before = state.output.transport.got.len();
-        let sent = if let Some(color) = color {
-            has_frame = true;
-            state.channels.test_bytes(color.to_vec());
-            state.send(time, now).unwrap()
-        } else {
-            state.service(time, now).unwrap()
+        let (sent, refresh) = match call {
+            Call::Send(color) => {
+                let mut picture = Vec::new();
+                state.layout.write(color, &mut picture);
+                newest = Some(picture);
+                state.channels.test_bytes(color.to_vec());
+                (state.send(time, now).unwrap(), 1000)
+            }
+            Call::Service { now: again } => {
+                asked |= *again && newest.is_some();
+                (state.service(time, now, *again).unwrap(), 800)
+            }
         };
         assert_eq!(state.output.transport.got.len() - before, usize::from(sent));
         // Before the first frame nobody reads them.
-        if !has_frame {
+        let Some(picture) = &newest else {
             assert!(!sent, "there is nothing to send");
             continue;
+        };
+        if let Some((last, at)) = &told {
+            let is_due = asked || last != picture;
+            let wait = if is_due { 50 } else { refresh };
+            assert!(sent || now - at < wait, "a picture that is due waits");
+            assert!(is_due || !sent || now - at >= wait, "a repeat too early");
+        } else {
+            assert!(sent, "the first picture waits");
+        }
+        if sent {
+            let request = state.output.transport.got.last().unwrap();
+            let has_it = request.windows(picture.len()).any(|part| part == picture);
+            assert!(has_it, "the newest picture goes out");
+            told = Some((picture.clone(), now));
+            asked = false;
         }
         if let Some(answer) = unread.drain(..).next_back() {
             expected = code(&answer);

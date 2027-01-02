@@ -1,4 +1,5 @@
-//! A Yeelight lamp that answers anything, against a plain search for its token.
+//! A Yeelight lamp that answers anything, against a plain search for its token. Once it has a
+//! session it gets each frame that `service` was asked for.
 use super::*;
 use crate::fuzz::Light as Lamp;
 
@@ -33,7 +34,7 @@ fn contains(answer: &[u8], text: &[u8]) -> bool {
 /// What a step calls.
 pub enum Call {
     Send([u8; 3]),
-    Service,
+    Service { now: bool },
     Connect,
     Connected,
 }
@@ -45,16 +46,22 @@ pub fn run(method: u8, steps: &[(Vec<Vec<u8>>, Call, u16)]) {
     let output = Output::new(Lamp::default(), "127.0.0.1:55444".parse().unwrap());
     let mut state = State::new(method, output);
     let (mut expected, mut asked, mut now) = (None, false, 0.0);
+    // Whether the newest frame has to go out again, and when the last message did.
+    let (mut has_frame, mut again, mut last) = (false, false, f64::NEG_INFINITY);
     for (answers, call, pause) in steps {
         now += f64::from(*pause) / 1000.0;
         state.output.transport.answers = answers.iter().cloned().collect();
         let before = state.output.transport.got.len();
         let (shown, open) = match call {
             Call::Send(color) => {
+                has_frame = true;
                 state.channels.test_bytes(color.to_vec());
                 (state.send(now).unwrap(), false)
             }
-            Call::Service => (state.service(now).unwrap(), false),
+            Call::Service { now: at_once } => {
+                again |= *at_once;
+                (state.service(now, *at_once).unwrap(), false)
+            }
             Call::Connect => (false, state.connect(now).unwrap()),
             Call::Connected => (false, state.connected(now)),
         };
@@ -72,6 +79,15 @@ pub fn run(method: u8, steps: &[(Vec<Vec<u8>>, Call, u16)]) {
         assert!(!open || expected.is_some());
         let sent = &state.output.transport.got[before..];
         assert!(!shown || !sent.is_empty());
+        // By then no message before it is in the way.
+        let is_free = expected.is_some() && now - last >= 1.0;
+        if matches!(call, Call::Send(_) | Call::Service { .. }) && has_frame && again && is_free {
+            assert!(shown, "the frame that was asked for again waits");
+        }
+        again &= !shown;
+        if !sent.is_empty() {
+            last = now;
+        }
         for message in sent {
             assert!(message.ends_with(b"}\r\n"));
             if contains(message, b"\"udp_sess_new\"") {

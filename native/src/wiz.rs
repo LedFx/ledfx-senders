@@ -204,6 +204,8 @@ struct State<T: DatagramTransport> {
     next: Vec<u8>,
     /// Whether `next` is a frame that did not go out.
     waiting: bool,
+    /// Whether the picture has to go out at the next beat, also if the lamp was told it.
+    again: bool,
     request: Vec<u8>,
     refusal: Option<i32>,
     channels: Channels,
@@ -223,11 +225,13 @@ impl<T: DatagramTransport> State<T> {
     }
 
     /// Send the newest frame, if it did not go out yet, or else the last one again. False
-    /// if neither is due.
-    fn service(&mut self, now: Instant, unix_time: u64) -> io::Result<bool> {
+    /// if neither is due. With `again` it is due as soon as the pace allows it, for this
+    /// call or a later one.
+    fn service(&mut self, now: Instant, unix_time: u64, again: bool) -> io::Result<bool> {
         if self.output.closed || !self.waiting && self.sent.is_empty() {
             return Ok(false);
         }
+        self.again |= again;
         if !self.waiting {
             self.next.clone_from(&self.sent);
         }
@@ -257,13 +261,17 @@ impl<T: DatagramTransport> State<T> {
         self.output
             .transport
             .receive(&mut |answer| self.refusal = refusal(answer))?;
-        if !self.pace.allows(now, self.next == self.sent, refresh) {
+        if !self
+            .pace
+            .allows(now, !self.again && self.next == self.sent, refresh)
+        {
             return Ok(false);
         }
         self.transmit(unix_time)?;
         self.pace.sent(now);
         std::mem::swap(&mut self.sent, &mut self.next);
         self.waiting = false;
+        self.again = false;
         Ok(true)
     }
     fn transmit(&mut self, unix_time: u64) -> io::Result<()> {
@@ -343,6 +351,7 @@ impl WizEngine {
                 sent: Vec::new(),
                 next: Vec::new(),
                 waiting: false,
+                again: false,
                 request: Vec::new(),
                 refusal: None,
                 channels: Channels::default(),
@@ -368,10 +377,11 @@ impl WizEngine {
         output.check_open()?;
         py.detach(|| output.transport.connect()).map_err(os_error)
     }
-    fn service(&self, py: Python<'_>) -> PyResult<bool> {
+    #[pyo3(signature = (now=false))]
+    fn service(&self, py: Python<'_>, now: bool) -> PyResult<bool> {
         let state = &mut *lock(py, &self.inner)?;
         pace::work(py, state, self.channels, |state| {
-            state.service(state.clock.at(Instant::now()), unix_time())
+            state.service(state.clock.at(Instant::now()), unix_time(), now)
         })
         .map_err(os_error)
     }

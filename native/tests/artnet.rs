@@ -235,7 +235,7 @@ fn sent(
 }
 fn service_in_a_second(s: &mut State<Probe>) -> io::Result<bool> {
     NOW.set(NOW.get() + 1.0);
-    s.service()
+    s.service(false)
 }
 #[test]
 fn a_light_that_is_gone_goes_dark_three_times_and_again_after_an_error() {

@@ -711,6 +711,8 @@ class Calling:
                 output.connect(0)
             if output and self.how == 3:
                 output.service()
+            if output and self.how == 5:
+                output.service(now=True)
             self.light.send(self.levels)
         except ORDINARY:
             pass
@@ -799,7 +801,7 @@ def odd_frame(s: Source, light: Light, levels: bytes, each: int) -> object:
     if kind == 5:
         return memoryview(levels[:1]).cast("B", ())
     if kind in (6, 7):
-        return Calling(light, levels, s.below(5))
+        return Calling(light, levels, s.below(6))
     if kind == 8:
         wild = (np.nan, np.inf, -np.inf, -1.0, 256.0, 1e300, -2147483649.0, 9.3e18)
         floats = rgb.astype(np.float64)
@@ -880,15 +882,17 @@ def difference(ours: list[bytes], theirs: list[bytes]) -> str:
     return "none"
 
 
-def other_call(s: Source, lights: list[Light]) -> None:
-    """Time goes by, and then something else than a frame."""
-    later, call = s.below(40) / 10, s.below(4)
+def other_call(s: Source, lights: list[Light]) -> bool:
+    """Time goes by, and then something else than a frame. True if that asked for the newest
+    frame again."""
+    later, what = s.below(40) / 10, s.byte()
+    call, now = what % 4, what >= 128
     for light in lights:
         light.clock.now += later
         if light.output is None:
             continue
         if call == 0:
-            light.output.service()
+            light.output.service(now=now)
         elif call == 1:
             try:
                 light.output.connect(0)
@@ -896,6 +900,7 @@ def other_call(s: Source, lights: list[Light]) -> None:
                 pass  # the lamp was asked for a new session
         elif call == 2:
             assert light.output.connected is not light.output.closed
+    return call == 0 and now
 
 
 def newest_levels(packets: list[bytes], is_artnet: bool) -> dict[int, bytes]:
@@ -909,9 +914,14 @@ def newest_levels(packets: list[bytes], is_artnet: bool) -> dict[int, bytes]:
     return shown
 
 
+def all_packets(sender: SharedArtNetSender | SharedE131Sender) -> list[bytes]:
+    return [packet for packet, _ in sender._engine.captures()]
+
+
 def universes(s: Source) -> None:
     """Lights come to the same few universes, get frames and go. After each step a receiver
-    shows what the last send() had, without the lights that are gone."""
+    shows what the last send() had, without the lights that are gone. service(now=True)
+    repeats all of that, and what was filled in since waits for the next send()."""
     clock, is_artnet, sync = Clock(), bool(s.byte() & 1), bool(s.byte() & 1)
     sender: SharedArtNetSender | SharedE131Sender
     if is_artnet:
@@ -926,7 +936,8 @@ def universes(s: Source) -> None:
     lights: dict[Part, bytes | None] = {}
     sent: dict[Part, bytes] = {}
     for _ in range(s.below(32)):
-        step, clock.now = s.below(8), clock.now + s.below(20) / 10
+        what, clock.now = s.byte(), clock.now + s.below(20) / 10
+        step, now = what % 8, what >= 128
         if step < 2:
             universe, size = 1 + s.below(3), 1 + s.below(512)
             pixels, start = 1 + s.below(200), 1 + s.below(512)
@@ -964,7 +975,19 @@ def universes(s: Source) -> None:
                 lights[part] = s.take(len(part.layout.channel_positions))
                 part.fill(cast(bytes, lights[part]))
         elif step == 5:
-            sender.service()
+            before = all_packets(sender)
+            sender.service(now=now)
+            if now:
+                repeated = newest_levels(all_packets(sender)[len(before) :], is_artnet)
+                numbers = {
+                    position // part.layout.universe_size
+                    for part in sent
+                    for position in part.layout.channel_positions
+                }
+                assert numbers <= set(repeated), "a universe is not repeated"
+                assert set(repeated) <= set(newest_levels(before, is_artnet)), (
+                    "a universe that send() has never sent"
+                )
         else:
             sender.send()
             sent = {part: levels for part, levels in lights.items() if levels}
@@ -979,8 +1002,7 @@ def show(
     is_artnet: bool,
     sent: dict[Part, bytes],
 ) -> None:
-    packets = [packet for packet, _ in sender._engine.captures()]
-    shown = newest_levels(packets, is_artnet)
+    shown = newest_levels(all_packets(sender), is_artnet)
     expected = {universe: bytearray(512) for universe in shown}
     for part, levels in sent.items():
         size = part.layout.universe_size
@@ -1006,12 +1028,21 @@ def run(data: bytes) -> None:
     except ValueError:
         return  # settings that don't go together
     twin: Light | None = make(Source(data, settings))
+    newest: bytes | None = None
     for turn in range(1 + s.below(4)):
         if s.byte() % 3 == 0:
+            before = len(light.packets()) if twin and light.model else 0
             try:
-                other_call(s, [light, twin] if twin else [light])
+                again = other_call(s, [light, twin] if twin else [light])
             except RuntimeError:
                 assert twin is None, "a sender that is open refused a call"
+                again = False
+            if again and twin and light.model and light.output:
+                packets = light.packets()[before:]
+                model = light.model(newest) if newest else []
+                assert packets == model, (
+                    f"{make.__name__} repeats another frame: {difference(packets, model)}"
+                )
         each = light.each
         if light.native and s.byte() % 4 == 0:
             form = odd_frame if s.byte() & 1 else valid_frame
@@ -1043,6 +1074,7 @@ def run(data: bytes) -> None:
         if twin is None:
             continue
         twin.send(levels)
+        newest = levels
         packets, plain = light.packets(), twin.packets()
         about = f"{make.__name__}, {light.pixels} LEDs, turn {turn}, {describe(frame)}"
         assert packets == plain, (
@@ -1063,6 +1095,7 @@ def run(data: bytes) -> None:
         return
     # Nothing goes out any more.
     light.output.service()
+    light.output.service(now=True)
     try:
         light.send(bytes(light.pixels * light.each))
     except RuntimeError:
@@ -1180,7 +1213,7 @@ def shared_senders(stop: threading.Event) -> list[Callable[[], None]]:
                     part = add(sender)
                     part.fill(bytes(15))
                     sender.send()
-                    sender.service()
+                    sender.service(now=True)
                     part.remove()
                 except (RuntimeError, ValueError):
                     pass  # it is closed, or the channels are taken
@@ -1194,7 +1227,7 @@ def shared_senders(stop: threading.Event) -> list[Callable[[], None]]:
     def one_sender() -> None:
         while not stop.is_set():
             ddp_sender.send(np.zeros((1000, 3), np.float64))
-            ddp_sender.service()
+            ddp_sender.service(now=True)
 
     def every_light() -> None:
         while not stop.is_set():
