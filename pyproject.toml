@@ -16,7 +16,7 @@ Issues = "https://github.com/LedFx/led-protocols/issues"
 
 [dependency-groups]
 wheel-build = ["cibuildwheel==4.4.0"]
-dev = ["pytest>=8,<10", "hypothesis", "ruff==0.16.8", "pyrefly==1.5.3", "setuptools-rust>=1.12", "numpy>=2.0.0,<3.0.0"]
+dev = ["pytest>=8,<10", "hypothesis", "ruff==0.17.8", "pyrefly==1.5.3", "setuptools-rust>=1.12", "numpy>=2.0.0,<3.0.0"]
 
 [tool.uv]
 required-version = ">=0.12.12"
