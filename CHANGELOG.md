@@ -1,5 +1,62 @@
 # Changelog
 
+## [0.13.0](https://github.com/LedFx/led-protocols/compare/v0.12.0...v0.13.0) (2027-01-02)
+
+
+### ⚠ BREAKING CHANGES
+
+* one pattern for every sender ([#132](https://github.com/LedFx/led-protocols/issues/132))
+* clamp levels to 0 to 255 in every protocol ([#126](https://github.com/LedFx/led-protocols/issues/126))
+* remove PacketBanks, ChannelLayout.spans and ArtNetSender.validate_layout ([#116](https://github.com/LedFx/led-protocols/issues/116))
+* **realtime:** refuse more than 500 LEDs for RGB (HyperHDR) ([#106](https://github.com/LedFx/led-protocols/issues/106))
+* **e131:** send sync packets only when asked to ([#107](https://github.com/LedFx/led-protocols/issues/107))
+
+### Features
+
+* clamp levels to 0 to 255 in every protocol ([#126](https://github.com/LedFx/led-protocols/issues/126)) ([892dc72](https://github.com/LedFx/led-protocols/commit/892dc72d353991a04c2a81b1dae949fc9fec5830))
+* DMX USB Pro, for DMX lights on a serial port ([#118](https://github.com/LedFx/led-protocols/issues/118)) ([abd3833](https://github.com/LedFx/led-protocols/commit/abd38331be1174010ad510f2ed38555f9a126671))
+* **e131:** send sync packets only when asked to ([#107](https://github.com/LedFx/led-protocols/issues/107)) ([739043d](https://github.com/LedFx/led-protocols/commit/739043d5a1027417fec5b10f81553d6154168db2))
+* encode frames for HyperSerial boards (AWA) ([#117](https://github.com/LedFx/led-protocols/issues/117)) ([db341dc](https://github.com/LedFx/led-protocols/commit/db341dcbc6e0373170f54b52f753fbac003cd32c))
+* license the library under MIT or Apache-2.0 ([#128](https://github.com/LedFx/led-protocols/issues/128)) ([79599b4](https://github.com/LedFx/led-protocols/commit/79599b4987c2964489e959e73c76484392cfe1a8))
+* one pattern for every sender ([#132](https://github.com/LedFx/led-protocols/issues/132)) ([276cfed](https://github.com/LedFx/led-protocols/commit/276cfed90f90d554788451be585ceba3531f9ab1))
+* wheels for Alpine ([#133](https://github.com/LedFx/led-protocols/issues/133)) ([4403334](https://github.com/LedFx/led-protocols/commit/4403334ea78966527318d8a00cffb8bcdff55dea))
+* **wiz:** send colors to WiZ lamps ([#120](https://github.com/LedFx/led-protocols/issues/120)) ([8ec98fe](https://github.com/LedFx/led-protocols/commit/8ec98fe4aa20bd6a6470c0adb9e78ce6e66aae78))
+* **yeelight:** stream one color to Yeelight lamps ([#119](https://github.com/LedFx/led-protocols/issues/119)) ([6b735a3](https://github.com/LedFx/led-protocols/commit/6b735a39f48a266a12474d990f8e56ab20c0153c))
+
+
+### Bug Fixes
+
+* **deps:** update rust crate pyo3 to v0.30.1 ([#113](https://github.com/LedFx/led-protocols/issues/113)) ([13ac8c6](https://github.com/LedFx/led-protocols/commit/13ac8c6ac37e477703b6d72ac0482a5c0fc9163a))
+* don't let a light that is off make send wait ([#125](https://github.com/LedFx/led-protocols/issues/125)) ([c7142bf](https://github.com/LedFx/led-protocols/commit/c7142bf783905e2831f1482c19c026a6a5cee7bd))
+* keep the pointers of a batch valid by Rust's aliasing rules ([#130](https://github.com/LedFx/led-protocols/issues/130)) ([1a81c85](https://github.com/LedFx/led-protocols/commit/1a81c8513b91ebda968240a8a41f97e6d9247757))
+* leave a stray .gitignore out of the wheels ([#134](https://github.com/LedFx/led-protocols/issues/134)) ([96293ad](https://github.com/LedFx/led-protocols/commit/96293ad97167bc1637069036db948cd21db75643))
+* look at a frame again after a wait for the lock ([#131](https://github.com/LedFx/led-protocols/issues/131)) ([d828e32](https://github.com/LedFx/led-protocols/commit/d828e328bc54112c1ce5a755a7a23f549a52d00f))
+* put the licenses of the Rust crates into the wheels ([#123](https://github.com/LedFx/led-protocols/issues/123)) ([50ddb3d](https://github.com/LedFx/led-protocols/commit/50ddb3de5726cc580c96c414cc07c8c1491c60dc))
+* **realtime:** correct LEDs that missed a packet also while the picture changes ([#105](https://github.com/LedFx/led-protocols/issues/105)) ([24671c2](https://github.com/LedFx/led-protocols/commit/24671c2a9ee5c4ef88baa1acf89b0db80f64ef04))
+* **realtime:** refresh every LED of an unchanged picture ([#101](https://github.com/LedFx/led-protocols/issues/101)) ([b587f6b](https://github.com/LedFx/led-protocols/commit/b587f6bda4f979565b0d56f73581b8e8b262817c))
+* **realtime:** refuse more than 500 LEDs for RGB (HyperHDR) ([#106](https://github.com/LedFx/led-protocols/issues/106)) ([b1239b8](https://github.com/LedFx/led-protocols/commit/b1239b8e9e1770f46d1a35593eb9657022108e49))
+* **realtime:** send a still picture to HyperHDR before it lets go ([#115](https://github.com/LedFx/led-protocols/issues/115)) ([439f784](https://github.com/LedFx/led-protocols/commit/439f784d16e0d3e351b2aabe2bfa7f7abcc36196))
+
+
+### Performance Improvements
+
+* examine the buffer of a frame once ([#129](https://github.com/LedFx/led-protocols/issues/129)) ([937d8a6](https://github.com/LedFx/led-protocols/commit/937d8a6cc86da27a3e0029bc4da6bc928b645b82))
+* let Linux and Windows cut a frame into its packets ([#121](https://github.com/LedFx/led-protocols/issues/121)) ([d084393](https://github.com/LedFx/led-protocols/commit/d08439387064c03de24fa09b111605c0afd2f091))
+* read the clock only when a send has to wait ([#127](https://github.com/LedFx/led-protocols/issues/127)) ([a385794](https://github.com/LedFx/led-protocols/commit/a3857947f1f50c719a36e3ab12dcce101352e0fa))
+* send small frames with the GIL ([#124](https://github.com/LedFx/led-protocols/issues/124)) ([58cbb9b](https://github.com/LedFx/led-protocols/commit/58cbb9bf1db44a513f15d28713deee1c8263a8ab))
+* take the common frames without a way through Python ([#122](https://github.com/LedFx/led-protocols/issues/122)) ([45aca44](https://github.com/LedFx/led-protocols/commit/45aca4418ace3891a2c9b8d079e997af5c6f81cb))
+
+
+### Documentation
+
+* a README for people who send frames to lights ([#102](https://github.com/LedFx/led-protocols/issues/102)) ([f88b8db](https://github.com/LedFx/led-protocols/commit/f88b8dbb77c25857a75f37184ca1e88a3c7c5952))
+* build a website from the documentation ([#137](https://github.com/LedFx/led-protocols/issues/137)) ([52bf777](https://github.com/LedFx/led-protocols/commit/52bf777625c7e6c49ba07e48752b11edee04522c))
+
+
+### Code Refactoring
+
+* remove PacketBanks, ChannelLayout.spans and ArtNetSender.validate_layout ([#116](https://github.com/LedFx/led-protocols/issues/116)) ([da7a086](https://github.com/LedFx/led-protocols/commit/da7a0865bd144307ea6508144f7f3990e51ab2b4))
+
 ## [0.12.0](https://github.com/LedFx/led-protocols/compare/v0.11.0...v0.12.0) (2027-01-01)
 
 
